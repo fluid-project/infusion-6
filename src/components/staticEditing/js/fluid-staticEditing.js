@@ -2608,6 +2608,8 @@ const fluidStaticEditingScope = function (fluid) {
             }
             edit.bases[path] = edit.bases[edit.targetPath];
             delete edit.bases[edit.targetPath];
+            // The post's tab, keyed by its path, follows it - else each retitling would open a further tab
+            edit.tabPaths = (edit.tabPaths || []).map(one => one === edit.targetPath ? path : one);
             edit.creating.path = path;
             edit.targetPath = path;
             edit.state.path = path;

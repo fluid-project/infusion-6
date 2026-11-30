@@ -129,6 +129,17 @@ harness.scenario("Editing the framing of a page shows on every page until publis
     await harness.activate(worker, list);
     expect(await list.$eval(".fluid-edit-source", node => node.hidden), "On a list, with nothing chosen to edit, no source is shown");
     expect(await list.$(".fluid-edit-list-head .fluid-edit-new-post") !== null, "The list offers + at its head, to write a new post");
+    // A new post's tab follows its path as its title is typed, which retitles it each time the typing pauses
+    await list.click(".fluid-edit-list-head .fluid-edit-new-post");
+    await list.waitForSelector(".fluid-edit-new-title", {visible: true, timeout: 15000});
+    for (const part of ["A new", " post"]) {
+        await list.type(".fluid-edit-new-title", part);
+        await list.waitForFunction(title => document.querySelector(".fluid-edit-panel textarea").value.includes(title),
+            {timeout: 15000}, "A new" + (part === " post" ? " post" : ""));
+    }
+    const newTabs = await list.$$eval(".fluid-edit-tab[data-fluid-tab-kind=\"new\"]", tabs => tabs.map(tab => tab.title));
+    expect(newTabs.length === 1 && newTabs[0].endsWith("-a-new-post.md"), "Retitling a new post keeps its single tab: " + JSON.stringify(newTabs));
+    await list.click(".fluid-edit-discard");
     if (!await list.$eval(".fluid-edit-framing", node => node.checked)) {
         await list.click(".fluid-edit-framing");
     }
