@@ -14,7 +14,9 @@
 
 (function () {
     const wendPageBoot = {
-        booted: null
+        booted: null,
+        // The slice of the site's model the page was booted from, once booted
+        slice: null
     };
 
     /**
@@ -41,8 +43,11 @@
                     pages: {$reactiveRoot: slice.pages},
                     aliases: {$reactiveRoot: []},
                     data: {$reactiveRoot: {}},
-                    ...slice.shared
+                    // The values of computations shared with other pages are held as data, which an editing client may
+                    // set - e.g. to list a post held in the browser, not yet published - see wendPages.foldHeld
+                    ...Object.fromEntries(Object.entries(slice.shared).map(([member, value]) => [member, {$reactiveRoot: value}]))
                 });
+                wendPageBoot.slice = slice;
                 await fluid.cell.settle();
                 return site;
             })();

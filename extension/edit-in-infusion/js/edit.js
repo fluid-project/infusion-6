@@ -236,7 +236,9 @@
         const paths = new Set([provenance.source && provenance.source.path, ...(provenance.framing || []).map(framing => framing.path)]);
         const section = provenance.section || (!provenance.source && /^\/[^/]+\//.test(provenance.page) ? {contentDir: "content/" + provenance.page.split("/")[1]} : null);
         const claims = open ? [] : await edit.send({type: "claim-list", repo: provenance.repo, prefix: ""});
-        return open || claims.some(claim => paths.has(claim.path) || !!section && claim.path.startsWith(section.contentDir + "/") && !claim.baseSha);
+        // A shadow URL, naming a post held in the browser, is rendered only by the editor - see pages.js in wend
+        const shadow = /^#fluid-shadow=/.test(location.hash);
+        return open || shadow || claims.some(claim => paths.has(claim.path) || !!section && claim.path.startsWith(section.contentDir + "/") && !claim.baseSha);
     };
 
     /**

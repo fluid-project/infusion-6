@@ -775,7 +775,8 @@ const fluidStaticEditingScope = function (fluid) {
             }
             fluid.staticEditing.updatePanel(edit);
             fluid.staticEditing.updateBadge(edit);
-            togo = Promise.resolve();
+            // Listed, and at its shadow URL rendered, as the site will once it is published
+            togo = fluid.staticEditing.showHeldPosts(edit);
         } else {
             togo = fluid.staticEditing.showClaim(edit, claim);
         }
@@ -2479,19 +2480,120 @@ const fluidStaticEditingScope = function (fluid) {
      */
     fluid.staticEditing.beginNewPost = async function (edit, claim) {
         await fluid.staticEditing.learnSite(edit);
-        const title = claim ? fluid.staticEditing.frontMatterValue(claim.text, "title") || "" : "";
-        const path = claim ? claim.path : fluid.staticEditing.newPostPath(edit, "");
-        edit.creating = {path};
-        edit.bases[path] = edit.bases[path] || {text: "", sha: undefined, hash: null};
-        if (!claim) {
+        if (claim) {
+            const title = fluid.staticEditing.frontMatterValue(claim.text, "title") || "";
+            edit.creating = {path: claim.path};
+            edit.bases[claim.path] = edit.bases[claim.path] || {text: "", sha: undefined, hash: null};
+            await fluid.staticEditing.switchTarget(edit, claim.path);
+            await fluid.cell.settle();
+            const input = edit.panel.querySelector(".fluid-edit-new-title");
+            input.value = title;
+            input.focus();
+        } else {
+            // Held at once, untitled, so that it is listed, and has a shadow URL, from the first - its path follows its title
+            const path = fluid.staticEditing.newPostPath(edit, "");
             const date = path.substring(path.lastIndexOf("/") + 1, path.lastIndexOf("/") + 11);
-            edit.bases[path].text = "---\ntitle: \"\"\ndate: " + date + "\n---\n\n";
+            const text = "---\ntitle: \"\"\ndate: " + date + "\n---\n\n";
+            edit.bases[path] = {text, sha: undefined, hash: null};
+            edit.targetPath = path;
+            await fluid.staticEditing.onInput(edit, text);
+            fluid.staticEditing.goToShadow(edit, path);
         }
-        await fluid.staticEditing.switchTarget(edit, path);
-        await fluid.cell.settle();
-        const input = edit.panel.querySelector(".fluid-edit-new-title");
-        input.value = title;
-        input.focus();
+    };
+
+    /**
+     * The URL of a page of the site, from its site-relative URL
+     * @param {Object} edit - The controller
+     * @param {String} relPermalink - Its site-relative URL, e.g. "/post/x/" or a shadow URL
+     * @return {String} Its absolute URL
+     */
+    fluid.staticEditing.siteURL = (edit, relPermalink) => new URL(fluid.staticEditing.siteRoot(edit) + relPermalink.substring(1), location.href).href;
+
+    /**
+     * Go to the shadow URL of a post held in the browser, not yet published - a fragment of this page, the list of its
+     * section, which then renders the post in place of the list - see pages.js in wend
+     * @param {Object} edit - The controller
+     * @param {String} path - The post's source
+     */
+    fluid.staticEditing.goToShadow = function (edit, path) {
+        const url = fluid.staticEditing.siteURL(edit, window.wendPages.shadowURL(path));
+        // The page is the list already - a fragment of it is navigated to, and followed on "hashchange"
+        location.assign(url);
+    };
+
+    /**
+     * Follow the page's shadow URL, if it has one - render the post held in the browser it names, and edit it, or once
+     * it is published, go to its own page. Without one, or once it is left, the list is rendered and edited as published,
+     * with the posts held listed
+     * @param {Object} edit - The controller
+     * @return {Promise} Resolves once followed
+     */
+    fluid.staticEditing.followShadow = async function (edit) {
+        const path = window.wendPages ? window.wendPages.shadowSource(location.hash) : null;
+        const left = edit.shadowPath && edit.shadowPath !== path ? edit.shadowPath : null;
+        edit.shadowPath = path;
+        if (path) {
+            const claim = edit.newClaims[path];
+            if (claim) {
+                await fluid.staticEditing.beginNewPost(edit, claim);
+            } else {
+                // Held no longer - published, and so to be gone to, or discarded, leaving the list
+                const trace = await fluid.staticEditing.fetchTrace(edit);
+                if (trace && trace.sources && trace.sources[path] !== undefined) {
+                    location.replace(fluid.staticEditing.siteURL(edit, window.wendPages.permalinkOf(path.replace(/^content\//, "")).relPermalink));
+                } else {
+                    fluid.staticEditing.leaveShadow(edit);
+                }
+            }
+        }
+        if (left && left !== path) {
+            // Back on the list - the post's tab is closed, any edit held on it kept
+            if (edit.creating && edit.creating.path === left) {
+                edit.creating = null;
+            }
+            await fluid.staticEditing.closeTab(edit, left);
+        }
+        await fluid.staticEditing.showHeldPosts(edit);
+    };
+
+    /**
+     * Leave the page's shadow URL for the list it is a fragment of, as published, without navigating
+     * @param {Object} edit - The controller
+     */
+    fluid.staticEditing.leaveShadow = function (edit) {
+        edit.shadowPath = null;
+        history.replaceState(history.state, "", location.pathname + location.search);
+    };
+
+    /**
+     * List the posts held in the browser, not yet published, of the page's repository - the claims creating sources
+     * of its content, rather than editing sources it has, or inherits from a base
+     * @param {Object} edit - The controller
+     * @return {Promise<Claim[]>} The claims
+     */
+    fluid.staticEditing.heldPosts = async function (edit) {
+        const claims = await fluid.staticEditing.send(edit, {type: "claim-list", repo: edit.provenance.repo, prefix: "content/"});
+        return claims.filter(claim => !claim.baseSha && !claim.baseHash && claim.path.endsWith(".md"));
+    };
+
+    /**
+     * Render the posts held in the browser as the site will once they are published - listed by the lists the page
+     * renders, and at its shadow URL, the one it names rendered in place of the page's own - see setHeldPosts in the
+     * extension's bridge.js
+     * @param {Object} edit - The controller
+     * @return {Promise} Resolves once rendered
+     */
+    fluid.staticEditing.showHeldPosts = async function (edit) {
+        const pages = edit.provenance.renderers && edit.provenance.renderers.pages;
+        if (pages && window.wendPages) {
+            const posts = (await fluid.staticEditing.heldPosts(edit)).map(claim => ({path: claim.path, text: claim.text, state: claim.state}));
+            try {
+                await fluid.staticEditing.ask(edit, {op: "setHeldPosts", posts, shadow: edit.shadowPath,
+                    pages: {global: pages.global, yaml: new URL(pages.yaml, location.href).href}});
+            } catch (error) {
+                console.error("Edit in Infusion: the posts held in this browser can't be shown in the page", error);
+            }
+        }
     };
 
     /**
@@ -2598,7 +2700,6 @@ const fluidStaticEditingScope = function (fluid) {
      * @return {Promise} Resolves once the claim is stored
      */
     fluid.staticEditing.retitleNewPost = async function (edit, title) {
-        const text = fluid.staticEditing.withFrontMatterValue(edit.source.getText(), "title", title);
         const path = fluid.staticEditing.newPostPath(edit, title);
         if (path !== edit.targetPath) {
             const old = edit.newClaims[edit.targetPath];
@@ -2613,15 +2714,25 @@ const fluidStaticEditingScope = function (fluid) {
             edit.creating.path = path;
             edit.targetPath = path;
             edit.state.path = path;
+            if (edit.shadowPath) {
+                // Its shadow URL follows its path, in place, since the page renders it already
+                edit.shadowPath = path;
+                history.replaceState(history.state, "", fluid.staticEditing.siteURL(edit, window.wendPages.shadowURL(path)));
+            }
         }
+        // The source as it stands once the claim is moved, with any edit of it awaiting its pause, which it holds - so
+        // that the edit, held after, does not undo the title
+        clearTimeout(edit.inputTimer);
+        edit.pendingInput = undefined;
+        const text = fluid.staticEditing.withFrontMatterValue(edit.source.getText(), "title", title);
         edit.source.setText(text);
         await fluid.staticEditing.onInput(edit, text);
     };
 
     /**
-     * Show the controls at the head of the list a section page renders - while the editor is open, "+" to write a
-     * new post, and always the new posts held as claims, not yet published, each resuming its editing when chosen.
-     * They are the extension's own, outside the page's tree
+     * Show the control at the head of the list a section page renders - while the editor is open, "+" to write a new
+     * post. It is the extension's own, outside the page's tree. The new posts held as claims, not yet published, are
+     * listed by the page's own tree, as the site will list them - see showHeldPosts
      * @param {Object} edit - The controller
      */
     fluid.staticEditing.showListHead = function (edit) {
@@ -2645,18 +2756,6 @@ const fluidStaticEditingScope = function (fluid) {
                 add.textContent = "+";
                 add.addEventListener("click", () => fluid.staticEditing.beginNewPost(edit));
             }
-            Object.values(edit.newClaims).forEach(claim => {
-                const item = head.appendChild(document.createElement("a"));
-                item.className = "fluid-edit-pending";
-                item.href = "#";
-                item.setAttribute("data-fluid-claim-state", claim.state);
-                const title = fluid.staticEditing.frontMatterValue(claim.text, "title") || "Untitled";
-                item.textContent = title + " - a new post, " + fluid.staticEditing.stateLabels[claim.state].toLowerCase();
-                item.addEventListener("click", event => {
-                    event.preventDefault();
-                    fluid.staticEditing.activate(edit).then(() => fluid.staticEditing.beginNewPost(edit, edit.newClaims[claim.path]));
-                });
-            });
         }
     };
 
@@ -3230,6 +3329,11 @@ const fluidStaticEditingScope = function (fluid) {
         edit.source.setText("");
         if (creating) {
             edit.creating = null;
+            if (edit.shadowPath === path) {
+                fluid.staticEditing.leaveShadow(edit);
+                await fluid.staticEditing.showHeldPosts(edit);
+            }
+            await fluid.staticEditing.closeTab(edit, path);
             await fluid.staticEditing.switchTarget(edit, null);
         } else {
             await fluid.staticEditing.activate(edit);
@@ -3470,11 +3574,15 @@ const fluidStaticEditingScope = function (fluid) {
         const section = fluid.staticEditing.section(edit);
         if (section) {
             const claims = await fluid.staticEditing.send(edit, {type: "claim-list", repo: edit.provenance.repo, prefix: section.contentDir + "/"});
-            claims.filter(claim => !claim.baseSha).forEach(claim => {
+            claims.filter(claim => !claim.baseSha && !claim.baseHash).forEach(claim => {
                 edit.newClaims[claim.path] = claim;
             });
             fluid.staticEditing.showListHead(edit);
         }
+        // The posts held in the browser are listed, and a shadow URL followed, as the page loads and as its fragment changes
+        edit.onHashChange = () => edit.started.then(() => fluid.staticEditing.followShadow(edit));
+        window.addEventListener("hashchange", edit.onHashChange);
+        await fluid.staticEditing.followShadow(edit);
         fluid.staticEditing.updateBadge(edit);
         fluid.staticEditing.poll(edit);
         // The editor stays open as the user navigates the site in the tab
@@ -3550,6 +3658,7 @@ const fluidStaticEditingScope = function (fluid) {
         clearTimeout(edit.widgetsTimer);
         Object.entries(edit.listeners || {}).forEach(([type, listener]) => document.removeEventListener(type, listener));
         document.removeEventListener("click", edit.onFramingClick, true);
+        window.removeEventListener("hashchange", edit.onHashChange);
         edit.attachObserver.disconnect();
         edit.resizeBar.remove();
     };

@@ -26,6 +26,8 @@
 //                                                               as fluid.resizeBar
 //                              {id, op: "setPatch", text}     - show `text` as the site's configuration, a patch of
 //                                                               the members of the root of its tree
+//                              {id, op: "setHeldPosts", posts, shadow, pages} - render the posts held in the browser,
+//                                                               listed, and at a shadow URL, the one it names - see setHeldPosts
 //                              {id, op: "markLayer", layer, path, state, label} - mark the elements `layer` renders
 //                                                               with a claim's state
 //                              {id, op: "registerLayers", layers, override} - define layers from their text,
@@ -268,7 +270,61 @@
             },
             markLayer: async function (request) {
                 return bridge.markLayer(request);
+            },
+            setHeldPosts: async function (request) {
+                return bridge.setHeldPosts(request);
             }
+        };
+
+        /**
+         * Render the posts held in the browser, not yet published, as the build will once they are - each listed by the
+         * lists the page renders which list its section, and, at a shadow URL, the post it names rendered by the page in
+         * place of its own - by folding their records, made by the site's own wendPages, into the slice of the site's
+         * model the page was booted from - see pages.js in wend. The page must be migrated, and its renderers loaded
+         * @param {Object} request - The request
+         * @param {Object[]} request.posts - `{path, text, state}` for each post held - its source, its text and its claim's state
+         * @param {String|null} request.shadow - The source of the post the page's shadow URL names, or null
+         * @param {Object} request.pages - The `pages` record of the page's renderers - `{global, yaml}`, the URL of the
+         * YAML parser's entry point
+         * @return {Promise<Boolean>} `true` if the page renders the post its shadow URL names
+         */
+        bridge.setHeldPosts = async function ({posts, shadow, pages}) {
+            const site = await window.wendPageBoot.booted;
+            const slice = window.wendPageBoot.slice;
+            const wendPages = window[pages.global];
+            const pipeline = window.wendMarkdown;
+            if (!site || !slice || !wendPages || !pipeline) {
+                throw new Error("The page's records can't be made - its tree, or its renderers, are not loaded");
+            }
+            bridge.yaml = bridge.yaml || await import(pages.yaml);
+            bridge.renderers.wendMarkdown = bridge.renderers.wendMarkdown || pipeline.make(pipeline.browserLibs(window));
+            const held = posts.map(post => wendPages.readHeld({relPath: post.path.replace(/^content\//, ""), text: post.text,
+                baseURL: slice.patch.config.baseURL, markdown: bridge.renderers.wendMarkdown, wendMarkdown: pipeline,
+                parseYaml: bridge.yaml.parse, dokkument: document}));
+            const folded = wendPages.foldHeld(slice, held, shadow);
+            // Nothing is set while nothing is held, and nothing was, so that the page renders nothing afresh
+            if (held.length > 0 || bridge.heldShown) {
+                fluid.setForComponent(site, ["pages"], folded.pages);
+                if (slice.shared.pagesByPermalink) {
+                    fluid.setForComponent(site, ["pagesByPermalink"], folded.pagesByPermalink);
+                }
+                await fluid.cell.settle();
+            }
+            bridge.heldShown = held.length > 0;
+            // Each held post listed is marked with its claim's state, as attributes alone, as the framing is - see markLayer
+            document.querySelectorAll("[data-fluid-held]").forEach(element => {
+                ["data-fluid-held", "data-fluid-claim-state", "data-fluid-claim-label"].forEach(name => element.removeAttribute(name));
+            });
+            held.forEach((page, i) => {
+                // Linked by its shadow URL, which the site writes relative to the page - known by its fragment
+                const links = [...document.querySelectorAll("a[href*=\"#\"]")].filter(link => wendPages.shadowSource(new URL(link.href).hash) === page.sourcePath);
+                links.map(link => link.closest("article") || link).forEach(element => {
+                    element.setAttribute("data-fluid-held", page.sourcePath);
+                    element.setAttribute("data-fluid-claim-state", posts[i].state);
+                    element.setAttribute("data-fluid-claim-label", "A new post, " + posts[i].state);
+                });
+            });
+            return !!shadow && folded.pages[0].held === true;
         };
 
         // The `blob:` URLs standing for images the site does not yet publish, by the absolute URL of each

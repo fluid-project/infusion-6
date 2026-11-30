@@ -3,9 +3,11 @@
 // Scenario: editing from a list of posts, against a mock GitHub hosting the test site (packages/wend-test-site) - see mock-github.js:
 //  1. On /post/, the user activates the extension - nothing is chosen to edit, so no source is shown, and the list
 //     offers "+" at its head. The framing is not edited by default (a footer would once have been)
-//  2. They choose "+", and title a new post - its path follows the title, and its claim is held, uncommitted
-//  3. On reloading the list, the new post is offered at the list's head, resumable
-//  4. They commit - the mock's Action rebuilds the site, the list reloads, and lists the new post
+//  2. They choose "+" - the new post is held at once, and the list goes to its shadow URL, rendering the post's page. They
+//     title it - its path, and shadow URL, follow the title - and write it, seen in its page as it is written
+//  3. The list lists it as it lists the others, marked uncommitted, linking to its shadow URL, which renders it, reloaded too
+//  4. They commit - the mock's Action rebuilds the site, the shadow URL gives way to the post's own page, and the list
+//     lists the published post
 //  5. They choose a post in the list - the editor stays open on the post they navigate to
 //  6. Their folding of "Edit as source" is remembered, by every panel
 // Run with: node extension/test/list-scenario.js
@@ -42,14 +44,23 @@ harness.scenario("Writing a new post from the list, and browsing with the editor
     const idle = await buttons();
     expect(idle.shown && idle.commit && idle.discard, "The list's panel shows Commit and Discard, disabled while nothing is held: " + JSON.stringify(idle));
 
-    // 2. Write a new post
+    // 2. Write a new post - "+" holds it at once, and goes to its shadow URL, a fragment of the list naming its source,
+    // over which the list renders the post's own page as the site will publish it
     await list.click(".fluid-edit-new-post");
+    await list.waitForFunction(() => /^#fluid-shadow=content\/post\/\d{4}-\d{2}-\d{2}-untitled\.md$/.test(location.hash), {timeout: 15000});
     await list.waitForSelector(".fluid-edit-new:not([hidden])", {timeout: 15000});
+    expect(await list.evaluate(() => document.querySelectorAll("article.post-preview").length === 0 && !!document.querySelector("[data-fluid-block=\"markdown\"]")),
+        "At its shadow URL, the list renders the new post's page in place of its own");
     await list.type(".fluid-edit-new-title", title);
     const slugged = /^content\/post\/\d{4}-\d{2}-\d{2}-a-post-written-in-place\.md$/;
     await list.waitForFunction(re => new RegExp(re).test(document.querySelector(".fluid-edit-path").textContent), {timeout: 15000}, slugged.source);
+    await list.waitForFunction(title => document.title.startsWith(title) && location.hash.endsWith("-a-post-written-in-place.md"),
+        {timeout: 15000}, title);
+    expect(true, "Titled, the post's page bears its title, and its shadow URL follows its path");
     await harness.editSource(list, text => text + "Its first paragraph.\n");
     await list.waitForFunction(() => document.querySelector(".fluid-edit-panel").getAttribute("data-fluid-claim-state") === "uncommitted", {timeout: 15000});
+    await list.waitForFunction(() => document.querySelector("[data-fluid-block=\"markdown\"]").textContent.includes("Its first paragraph."), {timeout: 15000});
+    expect(true, "Its content is rendered in its page as it is written");
     // The paragraph's edit is stored a little after it is typed
     let claims = [];
     for (let i = 0; i < 50 && !(claims.length === 1 && claims[0].text.includes("Its first paragraph.")); ++i) {
@@ -58,33 +69,46 @@ harness.scenario("Writing a new post from the list, and browsing with the editor
     }
     expect(claims.length === 1 && slugged.test(claims[0].path) && !claims[0].baseSha && claims[0].text.includes("title: " + JSON.stringify(title)) &&
         claims[0].text.includes("Its first paragraph."), "One claim, on the new post's path, titled: " + JSON.stringify(claims.map(claim => claim.path)));
-    expect(await list.evaluate(() => !document.querySelector(".fluid-edit-source").hidden && document.querySelector(".fluid-edit-source").open),
-        "A new post is edited as source");
+    expect(await list.evaluate(() => document.querySelectorAll(".fluid-edit-tab").length === 1), "The new post has a single tab");
 
-    // 3. The list, reloaded, offers the new post - and the editor is still open
-    await list.reload({waitUntil: "load"});
-    await list.waitForSelector(".fluid-edit-pending", {timeout: 30000});
-    expect((await list.$eval(".fluid-edit-pending", node => node.textContent)).includes(title), "The reloaded list offers the new post, unpublished");
+    // 3. The list lists the new post as it lists the others, linking to its shadow URL - which, reloaded, renders it still
+    await list.goto(mock.url + listPath, {waitUntil: "load"});
+    await list.waitForSelector("article.post-preview[data-fluid-held]", {timeout: 30000});
+    const listed = await list.evaluate(() => {
+        const articles = [...document.querySelectorAll("article.post-preview")];
+        const held = document.querySelector("article.post-preview[data-fluid-held]");
+        return {first: articles[0] === held, text: held.textContent, href: held.querySelector("a").getAttribute("href"),
+            state: held.getAttribute("data-fluid-claim-state")};
+    });
+    expect(listed.first && listed.text.includes(title) && listed.text.includes("Its first paragraph.") && listed.state === "uncommitted" &&
+        /#fluid-shadow=content\/post\//.test(listed.href), "The list heads its posts with the new one, marked uncommitted: " + JSON.stringify(listed));
+    expect(await list.$(".fluid-edit-pending") === null, "No placeholder stands for it");
     await list.waitForSelector(".fluid-edit-panel[data-fluid-edit-ready]:not([hidden])", {timeout: 30000});
-    expect(true, "The editor reopens on reloading");
-    await list.click(".fluid-edit-pending");
-    await list.waitForFunction(title => document.querySelector(".fluid-edit-new-title").value === title, {timeout: 15000}, title);
-    expect(true, "Choosing it resumes editing it");
+    expect(true, "The editor stays open on the list");
+    await list.click("article.post-preview[data-fluid-held] a");
+    await list.waitForFunction(title => document.querySelector(".fluid-edit-new-title").value === title && document.title.startsWith(title) &&
+        document.querySelectorAll("article.post-preview").length === 0, {timeout: 15000}, title);
+    expect(true, "Following its link renders its page, and resumes editing it");
+    await list.reload({waitUntil: "load"});
+    await list.waitForFunction(title => document.querySelector(".fluid-edit-new-title")?.value === title && document.title.startsWith(title),
+        {timeout: 30000}, title);
+    expect(true, "Its shadow URL, reloaded, renders it again");
 
-    // 4. Commit
+    // 4. Commit - once published, its shadow URL gives way to its own page
     await list.click(".fluid-edit-commit");
-    // Committed, its tab is closed - the list's head shows it committed
-    await list.waitForFunction(() => document.querySelector(".fluid-edit-pending")?.getAttribute("data-fluid-claim-state") === "committed" &&
-        document.querySelectorAll(".fluid-edit-tab").length === 0, {timeout: 15000});
-    expect(mock.commits.length === 1 && slugged.test(mock.commits[0].path), "One commit, creating the new post, whose tab is closed");
+    await list.waitForFunction(() => document.querySelector(".fluid-edit-panel").getAttribute("data-fluid-claim-state") === "committed", {timeout: 15000});
+    expect(mock.commits.length === 1 && slugged.test(mock.commits[0].path), "One commit, creating the new post");
     await mock.idle();
     expect(mock.runs.length === 1 && mock.runs[0].conclusion === "success", "The Action rebuilt the site: " +
         JSON.stringify(mock.runs.map(run => [run.conclusion, run.error && run.error.substring(0, 300)])));
     expect(fs.readFileSync(path.join(mock.pagesDir, listPath, "index.html"), "utf8").includes(title), "The list is published with the new post");
-    await list.waitForFunction(title => [...document.querySelectorAll("article.post-preview")].some(node => node.textContent.includes(title)) &&
-        !document.querySelector(".fluid-edit-pending"), {timeout: 30000}, title);
-    expect(true, "The list reloads, listing the published post");
+    await list.waitForFunction(() => !location.hash && /\/post\/\d{4}-\d{2}-\d{2}-a-post-written-in-place\/$/.test(location.pathname), {timeout: 30000});
+    expect(true, "Once published, its shadow URL redirects to its own page");
     expect((await harness.claims(worker)).length === 0, "The claim is dropped once published");
+    await list.goto(mock.url + listPath, {waitUntil: "load"});
+    await list.waitForFunction(title => [...document.querySelectorAll("article.post-preview")].some(node => node.textContent.includes(title)) &&
+        !document.querySelector("[data-fluid-held]"), {timeout: 30000}, title);
+    expect(true, "The list lists the published post");
 
     // 5. Browse to a post with the editor open
     await list.waitForSelector(".fluid-edit-panel[data-fluid-edit-ready]:not([hidden])", {timeout: 30000});

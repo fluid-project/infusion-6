@@ -596,7 +596,7 @@ html[fl-docking-area-mode~="minimized"] > .fl-resize-bar {
 [data-fluid-framing][data-fluid-claim-state="editing"] { outline: 2px solid var(--fluid-edit-committed); }
 [data-fluid-framing][data-fluid-claim-state="editing"]::before { background: var(--fluid-edit-committed); }
 
-/* The head of a list of posts - "+" to write a new one, and the new posts not yet published */
+/* The head of a list of posts - "+" to write a new one */
 .fluid-edit-list-head {
     display: flex;
     flex-direction: column;
@@ -626,10 +626,31 @@ html[fl-docking-area-mode~="minimized"] > .fl-resize-bar {
     color: var(--fluid-edit-committed);
 }
 
-.fluid-edit-pending {
-    padding: 4px 8px;
-    outline-offset: 2px;
+/* A post held in the browser, not yet published, as the site lists it - marked by attributes alone, as the framing is -
+   see setHeldPosts in the extension's bridge.js */
+[data-fluid-held] {
+    position: relative;
+    outline: 2px dashed var(--fluid-edit-uncommitted);
+    outline-offset: 6px;
 }
+
+[data-fluid-held]::before {
+    content: attr(data-fluid-claim-label);
+    position: absolute;
+    top: -26px;
+    right: 0;
+    z-index: 1;
+    padding: 2px 8px;
+    border-radius: 3px;
+    font: 600 12px/1.6 system-ui, sans-serif;
+    color: #fff;
+    background: var(--fluid-edit-uncommitted);
+}
+
+[data-fluid-held][data-fluid-claim-state="committed"] { outline-color: var(--fluid-edit-committed); }
+[data-fluid-held][data-fluid-claim-state="committed"]::before { background: var(--fluid-edit-committed); }
+[data-fluid-held][data-fluid-claim-state="conflict"] { outline-color: var(--fluid-edit-conflict); }
+[data-fluid-held][data-fluid-claim-state="conflict"]::before { background: var(--fluid-edit-conflict); }
 
 /* The markdown source, folded away while the page's blocks are edited in place - the panel is then a narrow card, leaving
    the page to be edited; unfolded, it fills the panel beside the page */

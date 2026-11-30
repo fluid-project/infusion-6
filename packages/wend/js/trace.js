@@ -40,8 +40,26 @@ wend.trace.rendererScripts = [
     // The theme's KaTeX, if it has one, with which maths is typeset - see `maths` in markdown.js. Its stylesheet and fonts
     // are published beside it, for the editing client to show maths on a page which held none as it was built
     {staticFile: "js/katex.min.js", name: "katex", optional: true, stylesheet: "css/katex.min.css", fonts: "css/fonts", fontPrefix: "KaTeX_"},
-    {local: "markdown.js"}
+    {local: "markdown.js"},
+    // The records of pages as the build makes them, by which the client lists and renders a post held in the browser
+    {local: "pages.js"}
 ];
+
+// The browser build of the YAML parser the build reads front matter with, published beneath the pipeline's directory as
+// the ES modules it is made of - the client imports its entry point to read the front matter of a post held in the
+// browser as the build will - see pages.js
+wend.trace.yamlDir = "yaml";
+
+/**
+ * Name the directory beneath the pipeline's in which the YAML parser is published, by its version
+ * @param {String} siteDir - The directory holding the site
+ * @return {Object} `{name, dir}` - the directory's name, and that of the package's browser build
+ */
+wend.trace.yamlBuild = function (siteDir) {
+    const yamlPackage = wend.trace.packageDir("yaml", siteDir);
+    return {name: wend.trace.yamlDir + "-" + JSON.parse(fs.readFileSync(path.join(yamlPackage, "package.json"), "utf8")).version,
+        dir: path.join(yamlPackage, "browser", "dist")};
+};
 
 /**
  * Find the directory of an installed package, as node resolves it from the site - by resolving its entry point and
@@ -139,6 +157,12 @@ wend.trace.publishRenderer = function (siteDir, outDir) {
         }
         return wend.trace.rendererDir + "/" + name;
     });
+    // The YAML parser, as its version names it
+    const yamlBuild = wend.trace.yamlBuild(siteDir);
+    if (!fs.existsSync(path.join(targetDir, yamlBuild.name))) {
+        fs.cpSync(yamlBuild.dir, path.join(targetDir, yamlBuild.name), {recursive: true});
+    }
+    extras.add(yamlBuild.name);
     // Versions published by earlier builds are removed, as no page now refers to them
     const names = new Set([...published.map(script => path.basename(script)), ...extras]);
     fs.readdirSync(targetDir).filter(name => !names.has(name)).forEach(name => fs.rmSync(path.join(targetDir, name), {recursive: true}));
@@ -831,6 +855,14 @@ wend.trace.provenanceRecord = function (page, editing, sources, rendererScripts,
             ...framing.forked ? {} : {origin: toRoot + migration.modules[framing.module].root + framing.file}
         }))
     };
+    // How the client renders a source as the build does: load these scripts, in order, into the page, and call
+    // wendMarkdown.renderSource(wendMarkdown.make(wendMarkdown.browserLibs(window)), text). Every page names them, since
+    // every page may list, or render at its shadow URL, a post held in the browser, whose record the client makes as
+    // the build would, with wendPages and the YAML parser whose ES module entry point is `yaml` - see pages.js
+    togo.renderers = {
+        markdown: {scripts: rendererScripts.map(script => toRoot + script), global: "wendMarkdown"},
+        pages: {global: "wendPages", yaml: toRoot + wend.trace.rendererDir + "/" + wend.trace.yamlBuild(wendSite.siteDir).name + "/index.js"}
+    };
     // A list of a section's posts names the directory of their sources, into which a client writes a new post, and the
     // elements listing them, at whose head it offers to
     if (page.kind === "section") {
@@ -846,11 +878,6 @@ wend.trace.provenanceRecord = function (page, editing, sources, rendererScripts,
                 ...wend.trace.inheritedSource(page.sourcePath)},
             // Each block names the layers of the component which renders it, so that a client may boot one over it
             blocks: [{selector: "[data-fluid-block=\"markdown\"]", kind: "markdown", key: page.sourcePath + "#body", layers: ["wend.content"]}],
-            // How the client renders a source as the build does: load these scripts, in order, into the page, and
-            // call wendMarkdown.renderSource(wendMarkdown.make(wendMarkdown.browserLibs(window)), text)
-            renderers: {
-                markdown: {scripts: rendererScripts.map(script => toRoot + script), global: "wendMarkdown"}
-            },
             // The widgets which may be inserted into its blocks - the layers of static/sfc reaching
             // fluid.topLevelWidget - and where the SFCs of further ones, e.g. pasted as PTF, are written
             widgets: {

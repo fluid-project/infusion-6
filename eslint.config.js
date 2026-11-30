@@ -51,6 +51,7 @@ module.exports = [{
         "packages/wend/js/feeds.js",
         "packages/wend/js/fetchBases.js",
         "packages/wend/js/markdown.js",
+        "packages/wend/js/pages.js",
         "packages/wend/js/site.js",
         "packages/wend/js/siteModel.js",
         "packages/wend/js/trace.js"

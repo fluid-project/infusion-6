@@ -15,7 +15,8 @@ const yaml = require("yaml"),
     markdownItAttrs = require("markdown-it-attrs"),
     markdownItFootnote = require("markdown-it-footnote"),
     markdownItDeflist = require("markdown-it-deflist");
-const wendMarkdown = require("./markdown.js");
+const wendMarkdown = require("./markdown.js"),
+    wendPages = require("./pages.js");
 const {parseHTML} = require("linkedom");
 
 const wend = {siteModel: {}};
@@ -109,69 +110,25 @@ wend.siteModel.splitFrontMatter = function (text) {
 };
 
 
-/**
- * Compute the summary of rendered content - Hugo's manual `<!--more-->` divider, or else its first 70 words
- * @param {String} html - The rendered HTML content
- * @return {Object} `summary` HTML, `summaryText` plain text, and `truncated`
- */
-wend.siteModel.summarise = function (html) {
-    const divider = html.indexOf("<!--more-->");
-    let togo;
-    if (divider === -1) {
-        // Hugo's summary - its first 70 words, extended to the end of the sentence holding the last of them
-        const words = wend.siteModel.plainText(html).split(/\s+/).filter(word => word);
-        const sentenceEnd = words.findIndex((word, i) => i >= 69 && /[.!?]["'’”)]*$/.test(word));
-        const count = sentenceEnd === -1 ? words.length : sentenceEnd + 1;
-        const summaryText = words.slice(0, count).join(" ");
-        // The summary is HTML, so the text, whose entities plainText decoded, is escaped again
-        togo = {summary: wend.siteModel.escapeHTML(summaryText), summaryText, truncated: words.length > count};
-    } else {
-        const summary = html.substring(0, divider);
-        togo = {summary, summaryText: wend.siteModel.plainText(summary), truncated: true};
-    }
-    return togo;
-};
-
-/**
- * Strip markup from HTML - its text, as parsed, less that of any script or style element, with a space wherever an
- * element begins or ends, so that the words of adjacent blocks are not run together
- * @param {String} html - Some HTML
- * @return {String} Its text, with runs of whitespace collapsed - text, not markup, its character references decoded by
- * parsing, so that wherever it is written, e.g. into an attribute, it is escaped once, as the browser escapes it
- */
-wend.siteModel.plainText = function (html) {
-    const holder = wend.siteModel.textDocument.createElement("div");
-    holder.innerHTML = html;
-    const parts = [];
-    const visit = node => {
-        if (node.nodeType === 3) {
-            parts.push(node.nodeValue);
-        } else if (node.nodeType === 1 && node.classList.contains("katex")) {
-            // Maths typeset by KaTeX holds its formula twice, as MathML and as HTML drawing it - its text is the TeX it
-            // was written in, which the MathML carries
-            const tex = node.querySelector("annotation[encoding=\"application/x-tex\"]");
-            parts.push(" " + (tex ? tex.textContent : "") + " ");
-        } else if (node.nodeType === 1 && !["script", "style"].includes(node.tagName.toLowerCase())) {
-            parts.push(" ");
-            [...node.childNodes].forEach(visit);
-            parts.push(" ");
-        }
-    };
-    [...holder.childNodes].forEach(visit);
-    return parts.join("").replace(/\s+/g, " ").trim();
-};
-
 // The document in which HTML is parsed for its text
 wend.siteModel.textDocument = parseHTML("<!DOCTYPE html><html><body></body></html>").document;
 
 /**
- * Escape text for HTML
- * @param {String} text - The text
- * @return {String} The text, with "&", "<" and ">" escaped
+ * Compute the summary of rendered content - see wendPages.summarise
+ * @param {String} html - The rendered HTML content
+ * @return {Object} `summary` HTML, `summaryText` plain text, and `truncated`
  */
-wend.siteModel.escapeHTML = function (text) {
-    return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-};
+wend.siteModel.summarise = html => wendPages.summarise(html, wend.siteModel.textDocument);
+
+/**
+ * Strip markup from HTML - see wendPages.plainText
+ * @param {String} html - Some HTML
+ * @return {String} Its text, with runs of whitespace collapsed
+ */
+wend.siteModel.plainText = html => wendPages.plainText(html, wend.siteModel.textDocument);
+
+// Escape text for HTML - see wendPages.escapeHTML
+wend.siteModel.escapeHTML = wendPages.escapeHTML;
 
 /**
  * Hash the text of a source file as it is recorded in the build's trace, and as the editing client hashes the text of
@@ -201,34 +158,15 @@ wend.siteModel.hashSources = function (siteDir, extraPaths = []) {
 };
 
 /**
- * Read one regular content page, from the site's complement of content - its own, or a base's
+ * Read one regular content page, from the site's complement of content - its own, or a base's - as the editing client
+ * reads a post held in the browser - see wendPages.readPage
  * @param {String} relPath - The path of the markdown file relative to the content directory, with "/" separators
  * @param {String} baseURL - The site's base URL
  * @return {PageRecord} The page record
  */
 wend.siteModel.readPage = function (relPath, baseURL) {
-    const {params, body} = wend.siteModel.splitFrontMatter(fs.readFileSync(wendSite.resolve("content/" + relPath), "utf8"));
-    // Hugo's path sanitisation - spaces become hyphens, and characters other than letters, digits and -._~ are dropped
-    const segments = relPath.replace(/\.md$/, "").split("/")
-        .map(segment => segment.replace(/\s+/g, "-").replace(/[^\p{L}\p{N}\-._~]/gu, ""));
-    const section = segments.length > 1 ? segments[0] : "";
-    const relPermalink = "/" + segments.join("/") + "/";
-    const content = wendMarkdown.renderBody(markdown, body);
-    return {
-        kind: "page",
-        type: params.type ?? (section || "page"),
-        section,
-        title: params.title ?? "",
-        date: params.date ? new Date(params.date).toISOString() : undefined,
-        lastmod: params.lastmod ? new Date(params.lastmod).toISOString() : undefined,
-        relPermalink,
-        permalink: baseURL + relPermalink,
-        outputPath: relPermalink + "index.html",
-        params,
-        sourcePath: "content/" + relPath,
-        content,
-        ...wend.siteModel.summarise(content)
-    };
+    return wendPages.readPage({relPath, text: fs.readFileSync(wendSite.resolve("content/" + relPath), "utf8"), baseURL, markdown,
+        wendMarkdown, parseYaml: yaml.parse, dokkument: wend.siteModel.textDocument});
 };
 
 /**
@@ -303,7 +241,7 @@ wend.siteModel.load = function (siteDir) {
     // The site's complement of content, its bases' included - see wendSite.merge
     const files = wendSite.list("content")
         .filter(file => file.endsWith(".md") && !path.basename(file).startsWith("_index"));
-    const byDateDesc = (a, b) => (b.date ?? "").localeCompare(a.date ?? "");
+    const byDateDesc = wendPages.byDateDesc;
     const regular = files.map(file => wend.siteModel.readPage(file, config.baseURL))
         .filter(page => !page.params.draft).sort(byDateDesc);
 
