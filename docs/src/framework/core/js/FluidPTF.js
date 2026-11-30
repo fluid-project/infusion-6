@@ -169,6 +169,8 @@ const fluidPTFScope = function (fluid) {
      * @property {PTFPart[]} [parts] - For a part which is itself a multipart entity, its nested parts. When encoding, these
      * are supplied in place of `body`
      * @property {Object<String, String>} [headers] - All headers of a decoded part, keyed by lower-cased header name
+     * @property {String} [target] - The part's `Target` header, naming what it acts on, e.g. "selection:s1" - written on
+     * encoding, and read on decoding
      */
 
     /**
@@ -402,6 +404,7 @@ const fluidPTFScope = function (fluid) {
             `Content-Type: ${encoded[i].contentType}\n` +
             `Content-Disposition: attachment; filename=${JSON.stringify(part.filename)}\n` +
             `Content-Description: ${part.kind}\n` +
+            (part.target ? `Target: ${part.target}\n` : "") +
             "\n" +
             // The line break preceding each delimiter belongs to the delimiter rather than the body
             encoded[i].body + "\n"
@@ -548,6 +551,9 @@ const fluidPTFScope = function (fluid) {
                 body: split.body,
                 headers: split.headers
             };
+            if (split.headers.target) {
+                part.target = split.headers.target.trim();
+            }
             if (contentType.value.startsWith("multipart/") && contentType.params.boundary) {
                 part.parts = fluid.ptf.decodeBody(split.body, contentType.params.boundary);
             }
@@ -675,6 +681,19 @@ const fluidPTFScope = function (fluid) {
      */
     fluid.ptf.isRootPotentiaPart = function (part) {
         return part.kind === "potentia" && fluid.ptf.filenameToSegs(part.filename).length === 0;
+    };
+
+    /**
+     * Find the parts of the one component a PTF document transmits. A host such as tldraw wraps each component it
+     * transmits in a nested document of kind "component" - see widgetToPart in tldraw-clipboard.js - so a document
+     * with no root potentia of its own, holding exactly one such component, is read as that component.
+     * @param {PTFPart[]} parts - The decoded parts of the PTF document
+     * @return {PTFPart[]} The parts of the component it transmits - those of its single nested component if it is
+     * wrapped, or else the parts themselves
+     */
+    fluid.ptf.componentParts = function (parts) {
+        const nested = parts.filter(part => part.kind === "component" && part.parts);
+        return !parts.some(fluid.ptf.isRootPotentiaPart) && nested.length === 1 ? nested[0].parts : parts;
     };
 
     /**
