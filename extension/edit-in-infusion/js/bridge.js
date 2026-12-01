@@ -22,6 +22,9 @@
 //                              {id, op: "setBlockEditing", on} - edit the migrated blocks in place, or cease to - see
 //                                                               Infusion's fluid-blockEditor.vue, which announces each edit
 //                                                               as the event fluid-block-edit-source {text}
+//                              {id, op: "editShadow", blocks, renderer, widgets} - make the post a list page renders at
+//                                                               a shadow URL editable in place as a migrated page's blocks
+//                                                               are, by setSource and setBlockEditing - see bridge.editShadow
 //                              {id, op: "bindResizeBar", bar, panel} - bind the bar setting off the extension's panel
 //                                                               as fluid.resizeBar
 //                              {id, op: "setPatch", text}     - show `text` as the site's configuration, a patch of
@@ -94,6 +97,38 @@
         };
 
         /**
+         * Load the block editor, with the serialiser it uses, from the site's copy of Infusion, once - as the page is
+         * migrated, for a page with blocks of its own, or else as a widget is first made, e.g. of a file dropped into
+         * the source view of a post being written at its shadow URL, whose list page has no blocks
+         * @param {Object[]|null} [widgets] - The widgets which may be inserted, from the page's provenance, read by the
+         * block editor as it loads
+         * @return {Promise} Resolves once loaded
+         */
+        bridge.loadBlockEditor = function (widgets) {
+            if (!bridge.blockEditorLoaded) {
+                bridge.blockEditorLoaded = (async () => {
+                    await bridge.loadScript(bridge.editingFile("js/fluid-markdownSerializer.js"));
+                    const text = await (await fetch(bridge.editingFile("sfc/fluid-blockEditor.vue"))).text();
+                    bridge.widgets = widgets || null;
+                    fluid.loadSFCText("fluid.blockEditor", text);
+                    await fluid.cell.waitFor(fluid.subscribeDocToInjections("fluid.blockEditor", document));
+                })();
+            }
+            return bridge.blockEditorLoaded;
+        };
+
+        /**
+         * Make a widget of its parts, as PTF, with the block editor, loaded first if need be
+         * @param {PTFPart[]} parts - The widget's parts
+         * @param {String} source - The source the widget is to be inserted into
+         * @return {Promise<Object>} As for fluid.blockEditor.widgetFromParts
+         */
+        bridge.widgetFromParts = async function (parts, source) {
+            await bridge.loadBlockEditor();
+            return fluid.blockEditor.widgetFromParts(parts, source);
+        };
+
+        /**
          * Make a widget of a ZIP file dropped onto a block, read by Infusion's fluid-zip.js, loaded once from the site's
          * copy of Infusion
          * @param {String} content - The ZIP file's bytes, as base64
@@ -115,7 +150,7 @@
                     throw new Error("The text holds no PTF document which can be read");
                 }
             }
-            const made = await fluid.blockEditor.widgetFromParts(parts, source);
+            const made = await bridge.widgetFromParts(parts, source);
             return {...made, images: widget.images.map(image => ({name: image.name, content: bridge.encodeBase64(image.bytes)}))};
         };
 
@@ -212,16 +247,18 @@
                 return bridge.migrate(request);
             },
             setSource: async function (request) {
-                bridge.blockShadows.forEach(shadow => fluid.setForComponent(shadow.that, ["editSource"], request.text));
-                return bridge.blockShadows.length;
+                bridge.editState.editSource = request.text;
+                return bridge.applyEditState();
             },
             setLayerSource: async function (request) {
                 return bridge.setLayerSource(request);
             },
             setBlockEditing: async function (request) {
-                bridge.blockShadows.forEach(shadow => fluid.setForComponent(shadow.that, ["blockEditing"], request.on));
-                await fluid.cell.settle();
-                return bridge.blockShadows.length;
+                bridge.editState.blockEditing = request.on;
+                return bridge.applyEditState();
+            },
+            editShadow: async function (request) {
+                return bridge.editShadow(request);
             },
             bindResizeBar: async function (request) {
                 return bridge.bindResizeBar(request);
@@ -247,7 +284,7 @@
                 if (fluid.isUnavailable(parts)) {
                     throw new Error("The text holds no PTF document which can be read");
                 }
-                return fluid.blockEditor.widgetFromParts(parts, source);
+                return bridge.widgetFromParts(parts, source);
             },
             bootEditor: async function (request) {
                 return bridge.bootEditor(request);
@@ -256,7 +293,7 @@
                 return bridge.widgetFromZip(content, source);
             },
             widgetFromParts: async function ({parts, source}) {
-                return fluid.blockEditor.widgetFromParts(parts, source);
+                return bridge.widgetFromParts(parts, source);
             },
             fillSlot: async function ({slot, markdown}) {
                 return fluid.blockEditor.fillSlotById(slot, markdown);
@@ -309,6 +346,8 @@
                     fluid.setForComponent(site, ["pagesByPermalink"], folded.pagesByPermalink);
                 }
                 await fluid.cell.settle();
+                // A post edited in place at its shadow URL, rendered afresh, is edited still
+                await bridge.applyEditState();
             }
             bridge.heldShown = held.length > 0;
             // Each held post listed is marked with its claim's state, as attributes alone, as the framing is - see markLayer
@@ -502,6 +541,68 @@
         // The shadows of the components rendering the page's blocks, once migrated
         bridge.blockShadows = [];
 
+        // The selectors of the page's blocks, and what is given to the components rendering them - the source they render
+        // (`editSource`) and whether they are edited in place (`blockEditing`), each undefined until given. Kept, so that
+        // a component rendering a block afresh, e.g. the post at a shadow URL as setHeldPosts renders it again, is
+        // given them too - see bridge.applyEditState
+        bridge.blockSelectors = [];
+        bridge.editState = {};
+        // What each component has been given, so that it is given each value once
+        bridge.givenState = new WeakMap();
+
+        /**
+         * Find the components now rendering the page's blocks - those registered as rendering the blocks' elements
+         * @return {Object[]} Their shadows
+         */
+        bridge.findBlockShadows = function () {
+            return bridge.blockSelectors.flatMap(selector => [...document.querySelectorAll(selector)])
+                .map(element => fluid.viewContainerRegistry.get(element)).filter(shadow => shadow);
+        };
+
+        /**
+         * Give the components now rendering the page's blocks what they are to be given - see bridge.editState
+         * @return {Promise<Number>} Resolves, once they have rendered, to the number of them
+         */
+        bridge.applyEditState = async function () {
+            bridge.blockShadows = bridge.findBlockShadows();
+            bridge.blockShadows.forEach(shadow => {
+                const given = bridge.givenState.get(shadow.that) || {};
+                Object.entries(bridge.editState).filter(([key, value]) => value !== undefined && given[key] !== value).forEach(([key, value]) => {
+                    fluid.setForComponent(shadow.that, [key], value);
+                    given[key] = value;
+                });
+                bridge.givenState.set(shadow.that, given);
+            });
+            await fluid.cell.settle();
+            return bridge.blockShadows.length;
+        };
+
+        /**
+         * Edit in place the post a list page renders at its shadow URL - see pages.js in wend - as a page with a source of
+         * its own is edited once migrated: the block editor is loaded, and the editing root made, which broadcasts
+         * fluid.withEditing and fluid.blockEditor onto the components rendering blocks, however often they are rendered
+         * afresh. What the post's blocks were given before, e.g. at another shadow URL, is forgotten
+         * @param {Object} request - The request
+         * @param {Object[]} request.blocks - The blocks of a post rendered at a shadow URL - for each, its `selector` and
+         * `layers` - as the provenance's `section` names them
+         * @param {String} request.renderer - The name of the global holding the site's markdown pipeline
+         * @param {Object} [request.widgets] - The `widgets` of the page's provenance - `{dir, layers}`
+         * @return {Promise<Number>} The number of blocks found
+         */
+        bridge.editShadow = async function ({blocks, renderer, widgets}) {
+            await bridge.migrated;
+            await bridge.loadBlockEditor(widgets);
+            if (!bridge.editRoot) {
+                const layers = [...new Set(blocks.flatMap(block => block.layers))];
+                bridge.renderer = renderer;
+                bridge.editRoot = fluid.editRoot({withEditing: {$linkage: {inputLayers: layers, outputLayers: ["fluid.withEditing", "fluid.blockEditor"]}}});
+                await fluid.cell.settle();
+            }
+            bridge.blockSelectors = blocks.map(block => block.selector);
+            bridge.editState = {};
+            return bridge.applyEditState();
+        };
+
         /**
          * Make an element declaring modules or imports to Infusion
          * @param {Element} holder - The element to hold it
@@ -581,12 +682,7 @@
                     await bridge.loadScript(bridge.editingFile("js/fluid-withEditing.js"));
                     // The block editor, with the serialiser it uses, from the site's copy of Infusion
                     if (blockEditor) {
-                        await bridge.loadScript(bridge.editingFile("js/fluid-markdownSerializer.js"));
-                        const text = await (await fetch(bridge.editingFile("sfc/fluid-blockEditor.vue"))).text();
-                        // The widgets which may be inserted, from the page's provenance, read by the block editor as it loads
-                        bridge.widgets = widgets || null;
-                        fluid.loadSFCText("fluid.blockEditor", text);
-                        await fluid.cell.waitFor(fluid.subscribeDocToInjections("fluid.blockEditor", document));
+                        await bridge.loadBlockEditor(widgets);
                     }
                     // A page with no source of its own, e.g. a list, has no blocks - only its framing may be edited
                     if (blocks.length > 0) {
@@ -595,9 +691,8 @@
                         const outputLayers = blockEditor ? ["fluid.withEditing", "fluid.blockEditor"] : "fluid.withEditing";
                         bridge.editRoot = fluid.editRoot({withEditing: {$linkage: {inputLayers: layers, outputLayers}}});
                         await fluid.cell.settle();
-                        // The components rendering the blocks - those registered as rendering the blocks' elements
-                        bridge.blockShadows = blocks.flatMap(block => [...document.querySelectorAll(block.selector)])
-                            .map(element => fluid.viewContainerRegistry.get(element)).filter(shadow => shadow);
+                        bridge.blockSelectors = blocks.map(block => block.selector);
+                        bridge.blockShadows = bridge.findBlockShadows();
                         if (bridge.blockShadows.length === 0) {
                             throw new Error("renders none of its blocks from its components");
                         }

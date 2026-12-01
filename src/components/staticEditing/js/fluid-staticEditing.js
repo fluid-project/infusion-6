@@ -775,8 +775,16 @@ const fluidStaticEditingScope = function (fluid) {
             }
             fluid.staticEditing.updatePanel(edit);
             fluid.staticEditing.updateBadge(edit);
-            // Listed, and at its shadow URL rendered, as the site will once it is published
-            togo = fluid.staticEditing.showHeldPosts(edit);
+            // Listed, and at its shadow URL rendered, as the site will once it is published - and there, if it is edited
+            // in place, its blocks are given its text, as showText gives a page's own blocks the text of its claim
+            togo = fluid.staticEditing.showHeldPosts(edit).then(() => {
+                // A claim of an edit in place since moved on is not shown - the newer edit's claim follows - see onBlockEdit
+                const current = edit.blockEditText === undefined || claim.text === edit.blockEditText;
+                if (claim && claim.text === edit.blockEditText) {
+                    edit.blockEditText = undefined;
+                }
+                return claim && current && edit.shadowEditing && path === edit.shadowPath ? fluid.staticEditing.setShadowEditing(edit, claim) : null;
+            });
         } else {
             togo = fluid.staticEditing.showClaim(edit, claim);
         }
@@ -1232,8 +1240,10 @@ const fluidStaticEditingScope = function (fluid) {
      * @param {String} text - The edited source
      */
     fluid.staticEditing.onBlockEdit = function (edit, text) {
-        if (edit.provenance.source) {
-            edit.targetPath = edit.provenance.source.path;
+        // The page's own source, or the post it renders at its shadow URL
+        const path = edit.provenance.source ? edit.provenance.source.path : edit.shadowEditing ? edit.shadowPath : null;
+        if (path) {
+            edit.targetPath = path;
             // The newest edit in the page, which the page already shows - see showText
             edit.blockEditText = text;
             edit.source.setText(text);
@@ -2556,7 +2566,54 @@ const fluidStaticEditingScope = function (fluid) {
             await fluid.staticEditing.closeTab(edit, left);
         }
         await fluid.staticEditing.showHeldPosts(edit);
+        const shown = edit.shadowPath ? edit.newClaims[edit.shadowPath] : null;
+        await fluid.staticEditing.setShadowEditing(edit, shown || null);
     };
+
+    /**
+     * Determine whether the panel edits the post the page renders at its shadow URL - see followShadow
+     * @param {Object} edit - The controller
+     * @return {Boolean} `true` if it does
+     */
+    fluid.staticEditing.editsShadow = edit => !edit.provenance.source && !!edit.shadowPath && edit.targetPath === edit.shadowPath;
+
+    /**
+     * Edit in place the post the page renders at its shadow URL, as a post's own page is edited in place, or cease to -
+     * once the page's provenance names the blocks of such a post, as a list of a section's posts does, since wend 1.4.3.
+     * Its source is given to the components rendering its blocks, which the bridge gives it afresh as the post is
+     * rendered afresh - see setHeldPosts and editShadow in the extension's bridge.js
+     * @param {Object} edit - The controller
+     * @param {Claim|null} claim - The claim on the post to edit, or null to cease editing one in place
+     * @return {Promise} Resolves once the post's blocks are edited in place, or not
+     */
+    fluid.staticEditing.setShadowEditing = async function (edit, claim) {
+        const section = fluid.staticEditing.section(edit);
+        const blocks = section && section.blocks;
+        if (claim && blocks && edit.provenance.renderers) {
+            if (!edit.shadowEditing) {
+                await fluid.staticEditing.ask(edit, {op: "editShadow", blocks: blocks.map(block => ({selector: block.selector, layers: block.layers})),
+                    renderer: edit.provenance.renderers.markdown.global, widgets: edit.provenance.widgets || null});
+                edit.shadowEditing = true;
+            }
+            await fluid.staticEditing.registerClaimLayers(edit, claim);
+            await fluid.staticEditing.ask(edit, {op: "setSource", text: claim.text});
+            await fluid.staticEditing.ask(edit, {op: "setBlockEditing", on: true});
+        } else if (!claim && edit.shadowEditing) {
+            edit.shadowEditing = false;
+            edit.blockEditText = undefined;
+            await fluid.staticEditing.ask(edit, {op: "setBlockEditing", on: false});
+            await fluid.staticEditing.ask(edit, {op: "setSource", text: null});
+        }
+    };
+
+    /**
+     * The site-relative URL at which the source the panel edits is published, or will be - the page's own, or, for a
+     * post edited at its shadow URL, the post's own page - against which the links written into it are made relative
+     * @param {Object} edit - The controller
+     * @return {String} The URL, e.g. "/post/2026-12-01-a-post/"
+     */
+    fluid.staticEditing.sourcePagePath = edit => fluid.staticEditing.editsShadow(edit) && window.wendPages ?
+        window.wendPages.permalinkOf(edit.shadowPath.replace(/^content\//, "")).relPermalink : edit.provenance.page;
 
     /**
      * Leave the page's shadow URL for the list it is a fragment of, as published, without navigating
@@ -3048,7 +3105,7 @@ const fluidStaticEditingScope = function (fluid) {
                 const path = fluid.staticEditing.allocateImagePath(edit, file.name, image.ext);
                 await fluid.staticEditing.addFiles(edit, [{path, content: file.content}]);
                 const alt = (file.name || "").replace(/\.[^.]*$/, "").replace(/[[\]]/g, "");
-                blocks.push("![" + alt + "](" + fluid.sourceView.relativePath(edit.provenance.page, fluid.staticEditing.sitePathOf(edit, path)) + ")");
+                blocks.push("![" + alt + "](" + fluid.sourceView.relativePath(fluid.staticEditing.sourcePagePath(edit), fluid.staticEditing.sitePathOf(edit, path)) + ")");
             } else if (/MIME-Version:[ \t]*1\.0/i.test(text)) {
                 const made = await fluid.staticEditing.ask(edit, {op: "widgetFromPTF", text, source});
                 await fluid.staticEditing.addFiles(edit, made.files);
@@ -3332,6 +3389,7 @@ const fluidStaticEditingScope = function (fluid) {
         if (creating) {
             edit.creating = null;
             if (edit.shadowPath === path) {
+                await fluid.staticEditing.setShadowEditing(edit, null);
                 fluid.staticEditing.leaveShadow(edit);
                 await fluid.staticEditing.showHeldPosts(edit);
             }
@@ -3531,12 +3589,14 @@ const fluidStaticEditingScope = function (fluid) {
             // The block in hand in the page - its lines are shown in the source view, which returns to the page's own
             // source if it shows another, e.g. the footer's
             "fluid-block-edit-focus": event => {
-                if (edit.provenance.source) {
+                // The page's own source, or the post it renders at its shadow URL
+                const path = edit.provenance.source ? edit.provenance.source.path : edit.shadowEditing ? edit.shadowPath : null;
+                if (path) {
                     const range = JSON.parse(event.detail);
-                    if (edit.targetPath === edit.provenance.source.path) {
+                    if (edit.targetPath === path) {
                         edit.source.showBlock(range);
                     } else {
-                        fluid.staticEditing.switchTarget(edit, edit.provenance.source.path).then(() => edit.source.showBlock(range));
+                        fluid.staticEditing.switchTarget(edit, path).then(() => edit.source.showBlock(range));
                     }
                 }
             },

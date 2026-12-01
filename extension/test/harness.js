@@ -7,7 +7,8 @@
 const path = require("path"),
     fs = require("fs"),
     os = require("os"),
-    childProcess = require("child_process");
+    childProcess = require("child_process"),
+    zlib = require("zlib");
 
 const mockGitHub = require("./mock-github.js");
 
@@ -335,6 +336,53 @@ harness.scenario = async function (name, body, options) {
     }
     console.log(`# ${passed} passed, ${failures.length} failed`);
     process.exitCode = failures.length > 0 ? 1 : 0;
+};
+
+/**
+ * Make a ZIP file, its entries deflated
+ * @param {Object<String, Buffer>} files - The bytes of each file, by its path within the ZIP file
+ * @return {Buffer} The ZIP file
+ */
+harness.makeZip = function (files) {
+    const locals = [];
+    const centrals = [];
+    let offset = 0;
+    Object.entries(files).forEach(([name, bytes]) => {
+        const nameBytes = Buffer.from(name, "utf8");
+        const deflated = zlib.deflateRawSync(bytes);
+        const crc = zlib.crc32(bytes);
+        const local = Buffer.alloc(30);
+        local.writeUInt32LE(0x04034b50, 0);
+        local.writeUInt16LE(20, 4);
+        local.writeUInt16LE(0x0800, 6);
+        local.writeUInt16LE(8, 8);
+        local.writeUInt32LE(crc, 14);
+        local.writeUInt32LE(deflated.length, 18);
+        local.writeUInt32LE(bytes.length, 22);
+        local.writeUInt16LE(nameBytes.length, 26);
+        const central = Buffer.alloc(46);
+        central.writeUInt32LE(0x02014b50, 0);
+        central.writeUInt16LE(20, 4);
+        central.writeUInt16LE(20, 6);
+        central.writeUInt16LE(0x0800, 8);
+        central.writeUInt16LE(8, 10);
+        central.writeUInt32LE(crc, 16);
+        central.writeUInt32LE(deflated.length, 20);
+        central.writeUInt32LE(bytes.length, 24);
+        central.writeUInt16LE(nameBytes.length, 28);
+        central.writeUInt32LE(offset, 42);
+        locals.push(local, nameBytes, deflated);
+        centrals.push(central, nameBytes);
+        offset += 30 + nameBytes.length + deflated.length;
+    });
+    const directory = Buffer.concat(centrals);
+    const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0);
+    end.writeUInt16LE(Object.keys(files).length, 8);
+    end.writeUInt16LE(Object.keys(files).length, 10);
+    end.writeUInt32LE(directory.length, 12);
+    end.writeUInt32LE(offset, 16);
+    return Buffer.concat([...locals, directory, end]);
 };
 
 module.exports = harness;

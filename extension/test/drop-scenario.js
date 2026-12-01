@@ -14,8 +14,7 @@
 // Run with: node extension/test/drop-scenario.js
 
 const fs = require("fs"),
-    path = require("path"),
-    zlib = require("zlib");
+    path = require("path");
 const harness = require("./harness.js");
 
 const postPath = "post/2025-03-20-ui-as-code/";
@@ -35,53 +34,6 @@ fluid.def("${picturedLayer}", {
     <figure class="pictured"><img src="/img/zip-cat.png" alt="A cat"><figcaption>@{caption}</figcaption></figure>
 </template>
 `;
-
-/**
- * Make a ZIP file, its entries deflated
- * @param {Object<String, Buffer>} files - The bytes of each file, by its path within the ZIP file
- * @return {Buffer} The ZIP file
- */
-const makeZip = function (files) {
-    const locals = [];
-    const centrals = [];
-    let offset = 0;
-    Object.entries(files).forEach(([name, bytes]) => {
-        const nameBytes = Buffer.from(name, "utf8");
-        const deflated = zlib.deflateRawSync(bytes);
-        const crc = zlib.crc32(bytes);
-        const local = Buffer.alloc(30);
-        local.writeUInt32LE(0x04034b50, 0);
-        local.writeUInt16LE(20, 4);
-        local.writeUInt16LE(0x0800, 6);
-        local.writeUInt16LE(8, 8);
-        local.writeUInt32LE(crc, 14);
-        local.writeUInt32LE(deflated.length, 18);
-        local.writeUInt32LE(bytes.length, 22);
-        local.writeUInt16LE(nameBytes.length, 26);
-        const central = Buffer.alloc(46);
-        central.writeUInt32LE(0x02014b50, 0);
-        central.writeUInt16LE(20, 4);
-        central.writeUInt16LE(20, 6);
-        central.writeUInt16LE(0x0800, 8);
-        central.writeUInt16LE(8, 10);
-        central.writeUInt32LE(crc, 16);
-        central.writeUInt32LE(deflated.length, 20);
-        central.writeUInt32LE(bytes.length, 24);
-        central.writeUInt16LE(nameBytes.length, 28);
-        central.writeUInt32LE(offset, 42);
-        locals.push(local, nameBytes, deflated);
-        centrals.push(central, nameBytes);
-        offset += 30 + nameBytes.length + deflated.length;
-    });
-    const directory = Buffer.concat(centrals);
-    const end = Buffer.alloc(22);
-    end.writeUInt32LE(0x06054b50, 0);
-    end.writeUInt16LE(Object.keys(files).length, 8);
-    end.writeUInt16LE(Object.keys(files).length, 10);
-    end.writeUInt32LE(directory.length, 12);
-    end.writeUInt32LE(offset, 16);
-    return Buffer.concat([...locals, directory, end]);
-};
 
 const sourceOf = page => page.$eval(".fluid-edit-panel textarea", node => node.value);
 
@@ -220,7 +172,7 @@ harness.scenario("Cutting, pasting and dropping widgets and images into a post",
 
     // 3. Drop a widget as a ZIP file, bringing an image, and the counter's layer defined otherwise
     const otherCounter = fs.readFileSync(counterSFC, "utf8").replace(/Clicked/g, "Pressed");
-    const zip = makeZip({
+    const zip = harness.makeZip({
         "layers/fluid.tests.pictured.vue": Buffer.from(picturedSFC),
         "layers/fluid.demos.counter.vue": Buffer.from(otherCounter),
         "components/potentia.json": Buffer.from(JSON.stringify({$layers: [picturedLayer], caption: "From a ZIP"})),
@@ -274,7 +226,7 @@ harness.scenario("Cutting, pasting and dropping widgets and images into a post",
     expect(true, "The widget's image shows before it is published, from a blob: URL");
 
     // A ZIP file naming no widget of several layers is refused, the panel showing why as an error
-    const unnamed = makeZip({
+    const unnamed = harness.makeZip({
         "layers/fluid.tests.pictured.vue": Buffer.from(picturedSFC),
         "layers/fluid.demos.counter.vue": Buffer.from(otherCounter)
     });
@@ -296,7 +248,7 @@ harness.scenario("Cutting, pasting and dropping widgets and images into a post",
     // Another widget dropped onto the first takes its place, rather than joining it
     const picturedSelector = "[fluid-layers=\"" + picturedLayer + "\"]";
     const picturedLines = source => source.split("\n").filter(line => line.includes("fluid-layers=\"" + picturedLayer + "\""));
-    const captioned = caption => makeZip({
+    const captioned = caption => harness.makeZip({
         "layers/fluid.tests.pictured.vue": Buffer.from(picturedSFC),
         "components/potentia.json": Buffer.from(JSON.stringify({$layers: [picturedLayer], caption})),
         "img/zip-cat.png": Buffer.from(pixel, "base64")

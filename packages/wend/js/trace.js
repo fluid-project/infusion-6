@@ -863,11 +863,29 @@ wend.trace.provenanceRecord = function (page, editing, sources, rendererScripts,
         markdown: {scripts: rendererScripts.map(script => toRoot + script), global: "wendMarkdown"},
         pages: {global: "wendPages", yaml: toRoot + wend.trace.rendererDir + "/" + wend.trace.yamlBuild(wendSite.siteDir).name + "/index.js"}
     };
-    // A list of a section's posts names the directory of their sources, into which a client writes a new post, and the
-    // elements listing them, at whose head it offers to
+    // The blocks of a page rendered from a source of its own, as it is rendered - by a component bearing wend.content,
+    // over which a client may boot one - so that they may be edited in place
+    const blocksOf = sourcePath => [{selector: "[data-fluid-block=\"markdown\"]", kind: "markdown", ...sourcePath ? {key: sourcePath + "#body"} : {},
+        layers: ["wend.content"]}];
+    // What may be put into the blocks of a page's source, and where it is written: the widgets which may be inserted -
+    // the layers of static/sfc reaching fluid.topLevelWidget - and where the SFCs of further ones, e.g. pasted as PTF,
+    // are written, and where images dropped into them are written, e.g. those a widget dropped as a ZIP file brings
+    const insertable = {
+        widgets: {
+            dir: "static/" + wend.trace.widgetDir,
+            layers: (migration.widgets || []).map(widget => ({layer: widget.layer, src: toRoot + wend.trace.widgetDir + "/" + widget.file}))
+        },
+        images: {
+            dir: "static/" + wend.trace.imageDir
+        }
+    };
+    // A list of a section's posts names the directory of their sources, into which a client writes a new post, the
+    // elements listing them, at whose head it offers to, and the blocks of a post as it renders one, held in the browser,
+    // at its shadow URL, so that the post may be edited in place there - see pages.js
     if (page.kind === "section") {
         // Its further pages, e.g. /post/page/2/, list the same section
-        togo.section = {contentDir: "content/" + page.relPermalink.split("/")[1], itemSelector: "article.post-preview"};
+        togo.section = {contentDir: "content/" + page.relPermalink.split("/")[1], itemSelector: "article.post-preview", blocks: blocksOf(null)};
+        Object.assign(togo, insertable);
     }
     // A page with a source of its own has blocks which can be edited
     if (page.sourcePath) {
@@ -877,18 +895,8 @@ wend.trace.provenanceRecord = function (page, editing, sources, rendererScripts,
                 // commit to the site's own repository makes the site's own copy of it
                 ...wend.trace.inheritedSource(page.sourcePath)},
             // Each block names the layers of the component which renders it, so that a client may boot one over it
-            blocks: [{selector: "[data-fluid-block=\"markdown\"]", kind: "markdown", key: page.sourcePath + "#body", layers: ["wend.content"]}],
-            // The widgets which may be inserted into its blocks - the layers of static/sfc reaching
-            // fluid.topLevelWidget - and where the SFCs of further ones, e.g. pasted as PTF, are written
-            widgets: {
-                dir: "static/" + wend.trace.widgetDir,
-                layers: (migration.widgets || []).map(widget => ({layer: widget.layer, src: toRoot + wend.trace.widgetDir + "/" + widget.file}))
-            },
-            // Where images dropped into its blocks are written, e.g. those a widget dropped as a ZIP file brings
-            images: {
-                dir: "static/" + wend.trace.imageDir
-            }
-        });
+            blocks: blocksOf(page.sourcePath)
+        }, insertable);
     }
     return togo;
 };
