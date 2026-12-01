@@ -215,7 +215,7 @@ harness.scenario("Inserting, using, pasting and committing widgets in a post", a
     expect(published.includes("Hello from the clipboard"), "The post is published rendering the pasted widget");
     expect(published.includes("data-fluid-boot-page"), "The post boots Infusion, since it holds widgets");
     expect(fs.existsSync(path.join(mock.pagesDir, "sfc/fluid-tests-greeter.vue")), "The widget's layer is published");
-    const provenance = JSON.parse(published.match(/<script[^>]*fluid-provenance\+json[^>]*>([^<]*)<\/script>/)[1]);
+    const provenance = JSON.parse(published.match(/<script[^>]*fluid-provenance\+json[^>]*>([^<]*)<\/script\s*>/)[1]);
     expect(provenance.widgets.layers.some(widget => widget.layer === greeterLayer), "The pasted widget is now offered by the site: " +
         JSON.stringify(provenance.widgets));
     await post.waitForFunction(() => !document.querySelector("[data-fluid-claim-state]"), {timeout: 30000});

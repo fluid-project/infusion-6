@@ -524,13 +524,69 @@ fluid.writeFile = function (filename, data) {
     console.log("Written " + stats.size + " bytes to " + filename);
 };
 
+// The elements at whose end a serialised document's markup is broken into lines - those of blocks, and of the head's
+// members - see fluid.breakMarkupLines
+fluid.lineBreakingElements = new Set(["html", "head", "body", "title", "script", "style", "noscript", "template",
+    "p", "div", "section", "article", "aside", "header", "footer", "nav", "main", "figure", "figcaption", "blockquote",
+    "pre", "ul", "ol", "li", "dl", "dt", "dd", "table", "thead", "tbody", "tfoot", "tr", "td", "th", "caption",
+    "h1", "h2", "h3", "h4", "h5", "h6", "form", "fieldset", "details", "summary", "svg"]);
+
+// The void elements after which a serialised document's markup is broken into lines - the head's members, and rules
+fluid.lineBreakingVoidElements = new Set(["meta", "link", "base", "hr"]);
+
+// The elements whose content is not markup, or whose whitespace is significant, and is left as it is
+fluid.rawTextElements = new Set(["script", "style", "pre", "textarea"]);
+
+/**
+ * Break serialised markup into lines at the ends of blocks, so that a diff of two versions of a document reflects the
+ * extent of the change between them, e.g. one paragraph's, rather than holding all of its body as one line. Each break
+ * is made within a tag, before its closing ">" - as `</p\n>`, or `<meta ...\n>` - where HTML allows whitespace, and
+ * where it adds no text node to the document parsed from it, which is therefore just as it was. A page hydrated from
+ * the markup, whose nodes are matched one by one with those rendered, thus matches as before. The content of an
+ * element whose text is not markup, or whose whitespace matters, e.g. <script> or <pre>, is left as it is
+ * @param {String} markup - Markup as serialised by `outerHTML`, holding no line break within any tag
+ * @return {String} The markup, broken into lines
+ */
+fluid.breakMarkupLines = function (markup) {
+    // A tag, its attributes' values quoted or not, or else a run of text
+    const token = /<(\/?)([a-zA-Z][^\s/>]*)((?:\s+[^\s=/>]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>|<!--[\s\S]*?-->|<!(?:[^>]*)>|[^<]+|</y;
+    const parts = [];
+    let match;
+    let rawEnd = null;
+    token.lastIndex = 0;
+    let consumed = 0;
+    while (consumed < markup.length && (match = token.exec(markup)) !== null) {
+        consumed = token.lastIndex;
+        const [whole, closing, name, , selfClosing] = match;
+        const tag = name ? name.toLowerCase() : null;
+        let part = whole;
+        if (rawEnd !== null) {
+            // Within raw text, only its own end tag is markup
+            if (closing && tag === rawEnd) {
+                rawEnd = null;
+                part = whole.slice(0, -1) + "\n>";
+            }
+        } else if (tag && closing && fluid.lineBreakingElements.has(tag)) {
+            part = whole.slice(0, -1) + "\n>";
+        } else if (tag && !closing && fluid.lineBreakingVoidElements.has(tag)) {
+            part = whole.slice(0, -(selfClosing ? 2 : 1)) + "\n" + (selfClosing ? "/>" : ">");
+        } else if (tag && !closing && !selfClosing && fluid.rawTextElements.has(tag)) {
+            rawEnd = tag;
+        }
+        parts.push(part);
+    }
+    // Anything the tokens did not account for is kept as it was
+    return parts.join("") + markup.slice(consumed);
+};
+
 /**
  * Serialise a document as the text of an HTML file
  * @param {Document} dokkument - The document
- * @return {String} Its markup, preceded by a doctype
+ * @return {String} Its markup, preceded by a doctype, broken into lines at the ends of blocks - see
+ * fluid.breakMarkupLines
  */
 fluid.serializeDocument = function (dokkument) {
-    return "<!DOCTYPE html>" + dokkument.documentElement.outerHTML;
+    return "<!DOCTYPE html>" + fluid.breakMarkupLines(dokkument.documentElement.outerHTML);
 };
 
 /**

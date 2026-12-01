@@ -38,9 +38,10 @@ fluidHydrationRoundTrip.dehydrationDifference = function (pageFile, hydratedFile
             timeout: 60000
         });
         if (result.status === 0) {
-            const {document} = linkedom.parseHTML(fs.readFileSync(pageFile, "utf8"));
-            const expected = "<!DOCTYPE html>" + document.documentElement.outerHTML;
-            togo = fluidHydrationRoundTrip.firstDifference(expected, fs.readFileSync(dehydratedFile, "utf8"), "dehydrated page");
+            // Compared as the documents they parse to - the serialised form breaks lines within tags, which parse away
+            // - see fluid.breakMarkupLines
+            const reserialise = file => "<!DOCTYPE html>" + linkedom.parseHTML(fs.readFileSync(file, "utf8")).document.documentElement.outerHTML;
+            togo = fluidHydrationRoundTrip.firstDifference(reserialise(pageFile), reserialise(dehydratedFile), "dehydrated page");
         } else {
             togo = "dehydrate.js exited with status " + result.status + "\n" + (result.stdout + result.stderr).slice(-2000);
         }

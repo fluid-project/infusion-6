@@ -110,8 +110,12 @@ fluid.blockEditor.apply = function (that, container, blocks, on) {
     record.source = that.editSource;
     record.renderer = that.renderer;
     record.elements = [];
-    container.querySelectorAll("[data-fluid-block]").forEach(element => {
-        ["contenteditable", "data-fluid-block", "data-fluid-block-index", "data-fluid-block-current"].forEach(name => element.removeAttribute(name));
+    // Those marked before - which lose their marks, other than being editable, which those still editable keep, since
+    // an element made not editable loses the focus, e.g. a block the user has just gone into as the block they left
+    // is rendered afresh
+    const marked = [...container.querySelectorAll("[data-fluid-block]")];
+    marked.forEach(element => {
+        ["data-fluid-block", "data-fluid-block-index", "data-fluid-block-current"].forEach(name => element.removeAttribute(name));
     });
     container.classList.toggle("fluid-block-editing", !!on);
     if (on) {
@@ -156,6 +160,8 @@ fluid.blockEditor.apply = function (that, container, blocks, on) {
         fluid.blockEditor.selectIsland(record, null);
         fluid.blockEditor.toolbar.hide();
     }
+    // Those marked before which are no longer editable blocks, or all of them, when blocks are not edited in place
+    marked.filter(element => element.getAttribute("data-fluid-block") !== "editable").forEach(element => element.removeAttribute("contenteditable"));
 };
 
 /**
@@ -210,9 +216,7 @@ fluid.blockEditor.listen = function (container) {
     container.addEventListener("focusin", event => {
         const element = editableOf(event.target);
         if (element) {
-            record.before = element.innerHTML;
-            fluid.blockEditor.toolbar.show(record, element);
-            fluid.blockEditor.announceFocus(record, element);
+            fluid.blockEditor.takeInHand(record, element);
         }
     });
     // A block which is not edited in place, e.g. one of markup, or a widget, takes no focus - a click on it shows its
@@ -588,6 +592,18 @@ fluid.blockEditor.splice = function (record, first, last, markdown, focus) {
 };
 
 /**
+ * Take a block in hand, as it gains the focus - noting its markup, against which to tell whether it is changed when it
+ * loses the focus, showing the toolbar over it, and announcing it
+ * @param {Object} record - The container's record
+ * @param {Element} element - The block's element
+ */
+fluid.blockEditor.takeInHand = function (record, element) {
+    record.before = element.innerHTML;
+    fluid.blockEditor.toolbar.show(record, element);
+    fluid.blockEditor.announceFocus(record, element);
+};
+
+/**
  * Restore the focus a commit asked for, once its source has rendered - to the start or end of a block, or, for one
  * committed as it was typed in, to where its caret was
  * @param {Object} record - The container's record
@@ -598,7 +614,12 @@ fluid.blockEditor.restoreFocus = function (record) {
     if (element && element.getAttribute("data-fluid-block") === "editable" && record.source === record.that.editSource) {
         record.focus = null;
         if (focus.offset === undefined) {
-            element.focus();
+            if (document.activeElement === element) {
+                // Focused already, kept so as it rendered afresh, so that no "focusin" takes it in hand as it now is
+                fluid.blockEditor.takeInHand(record, element);
+            } else {
+                element.focus();
+            }
             const range = document.createRange();
             range.selectNodeContents(element);
             range.collapse(!focus.atEnd);
