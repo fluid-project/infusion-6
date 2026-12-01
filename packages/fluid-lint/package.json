@@ -1,9 +1,21 @@
 {
-    "name": "fluid-lint",
+    "name": "@fluid-project/fluid-lint",
     "version": "1.0.0",
-    "private": true,
+    "publishConfig": {
+        "access": "public"
+    },
     "description": "Linting of Infusion 6 JavaScript and Single File Components - a lezer grammar of the runes of configuration, nested within JavaScript and SFCs, and a linter of layer records, for CodeMirror 6 and node",
     "license": "(BSD-3-Clause OR ECL-2.0)",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/fluid-project/infusion-6.git",
+        "directory": "packages/fluid-lint"
+    },
+    "files": [
+        "src/",
+        "eslint-summary-formatter.cjs",
+        "README.md"
+    ],
     "main": "src/fluidLint.js",
     "scripts": {
         "grammar": "lezer-generator grammar/fluid-runes.grammar -o src/fluid-runes.parser.js",

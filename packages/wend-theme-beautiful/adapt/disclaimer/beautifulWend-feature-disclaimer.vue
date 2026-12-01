@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // A disclaimer above the footer credits - replaces the {{ if .Site.Params.disclaimerText }} block of Hugo's
 // footer.html
 fluid.def("beautifulWend.feature.disclaimer", {

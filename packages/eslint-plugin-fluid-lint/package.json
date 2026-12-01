@@ -1,14 +1,26 @@
 {
-    "name": "eslint-plugin-fluid-lint",
+    "name": "@fluid-project/eslint-plugin-fluid-lint",
     "version": "1.0.0",
-    "private": true,
+    "publishConfig": {
+        "access": "public"
+    },
     "description": "An ESLint plugin reporting the diagnostics of fluid-lint - the runes of configuration and the layer records of Infusion 6, in JavaScript and Single File Components",
     "license": "(BSD-3-Clause OR ECL-2.0)",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/fluid-project/infusion-6.git",
+        "directory": "packages/eslint-plugin-fluid-lint"
+    },
+    "files": [
+        "index.js",
+        "README.md"
+    ],
     "main": "index.js",
     "scripts": {
         "test": "node test/pluginTests.js"
     },
     "peerDependencies": {
+        "@fluid-project/fluid-lint": "^1.0.0",
         "eslint": ">=9"
     }
 }

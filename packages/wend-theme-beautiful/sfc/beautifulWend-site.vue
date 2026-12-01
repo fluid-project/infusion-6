@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // Root of the whole site: one free component holding the site model, with one beautifulWend.document per output page.
 // Replaces Hugo's .Site plus its per-page render loop. Environmental adaptations which in the Hugo theme are cascades
 // of {{ if .Site.Params.xxx }} are held here as conditional linkage holders - see the bottom of this layer and

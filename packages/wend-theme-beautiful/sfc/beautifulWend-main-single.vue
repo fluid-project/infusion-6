@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // A single page of content - Hugo's _default/single.html. Its optional parts are slots bearing @if,
 // absent from the markup when their condition fails. Conditions read whole records of parameters rather than
 // optional members of them, since a reference to a missing member is unavailable rather than undefined.

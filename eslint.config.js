@@ -4,7 +4,7 @@
 // the files of this repository. This replaces the .eslintrc.json files of the root, of extension/ and of
 // packages/fluid-lint, and .eslintignore. Run by: npm run lint
 
-const infusion = require("eslint-config-infusion-6");
+const infusion = require("@fluid-project/eslint-config-infusion-6");
 const globals = infusion.globals;
 
 module.exports = [{

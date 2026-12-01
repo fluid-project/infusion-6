@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // The document's <head> - Hugo's partials/head.html, seo/opengraph.html and head_custom.html.
 // The Kind-dependent cascade of {{ $.Scratch.Set "Title" ... }} becomes two computed members. Stylesheets and scripts
 // are rendered from the document's keyed asset records, so that adaptations override them as data.

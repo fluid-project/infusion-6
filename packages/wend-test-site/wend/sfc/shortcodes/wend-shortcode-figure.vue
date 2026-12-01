@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // The {{< figure >}} shortcode - Beautiful Hugo's figure shortcode, from hugo-easy-gallery - rendered as an
 // island within the verbatim content of a page. The shortcode's parameters arrive as the island
 // element's data- attributes, held in `dataset`. Its gallery-only features (thumbnails, size, caption effects) are not

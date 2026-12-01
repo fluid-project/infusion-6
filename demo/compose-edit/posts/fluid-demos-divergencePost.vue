@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 fluid.def("fluid.demos.divergencePost", {
     $layers: "fluid.demos.post",
     name: "Divergence"

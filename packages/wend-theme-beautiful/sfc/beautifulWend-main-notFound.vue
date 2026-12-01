@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // The body of the 404 page - Hugo's 404.html. Its emoji picker is a client-side script, which is retained verbatim.
 fluid.def("beautifulWend.main.notFound", {
     $layers: "beautifulWend.main"

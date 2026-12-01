@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // The site navigation bar - Hugo's partials/nav.html.
 // Menu items render from the site's menu tree, plus `extraItems`, a keyed record to which adaptations contribute
 // further entries as data - e.g. the language switcher of beautifulWend.navbar.multilingual. The

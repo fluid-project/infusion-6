@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // The header of a post - the {{ if eq .Type "post" }} branches of Hugo's header.html: post metadata follows the
 // title, and there is no horizontal rule.
 fluid.def("beautifulWend.header.post", {

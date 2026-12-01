@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 fluid.tests.sfc.executions++;
 fluid.def("fluid.tests.sfc.component", {
     text: "Initial SFC text",

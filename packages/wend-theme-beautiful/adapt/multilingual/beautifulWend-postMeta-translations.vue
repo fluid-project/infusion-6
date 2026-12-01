@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 fluid.def("beautifulWend.postMeta.translations", {
     view: {
         $component: {

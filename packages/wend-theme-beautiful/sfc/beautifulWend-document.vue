@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // One output HTML document - Hugo's baseof.html. Created by beautifulWend.site's `documents` list, with the page record as
 // the iteration variable `page`.
 //

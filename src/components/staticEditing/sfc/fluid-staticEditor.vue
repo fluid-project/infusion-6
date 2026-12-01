@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // The panel editing a statically published page in place, docked beside the page - its content edited in place in the
 // page's own blocks (fluid-blockEditor.vue) and as source (fluid-sourceView.vue), its framing, and new posts of a list.
 // Made by an editing client, e.g. the "Edit in Infusion" extension's bridge, into a container of its own beside the

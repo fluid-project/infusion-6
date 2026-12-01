@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // The rotating "big image" banner of Hugo's header.html, for a page or site with `bigimg` configured. Unused by this
 // site's configuration, but retained as the theme supports it.
 fluid.def("beautifulWend.header.bigimg", {

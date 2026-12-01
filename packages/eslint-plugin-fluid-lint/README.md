@@ -1,4 +1,4 @@
-# eslint-plugin-fluid-lint
+# @fluid-project/eslint-plugin-fluid-lint
 
 Reports the diagnostics of [fluid-lint](../fluid-lint/README.md) through ESLint - the syntax of configuration's runes,
 and the directives and full forms of the layer records written to `fluid.def`, in JavaScript and Single File Components.
@@ -22,11 +22,12 @@ than applied by `eslint --fix`, since it is a guess at what was meant.
 ## Use
 
 Spread `configs.recommended` into a project's `eslint.config.js`, e.g.
-`module.exports = [...require("eslint-plugin-fluid-lint").configs.recommended];` - Infusion's configuration,
-[eslint-config-infusion-6](../eslint-config-infusion-6/index.js), does so. The plugin is a devDependency of Infusion,
-installed from this directory (`file:packages/eslint-plugin-fluid-lint`).
+`module.exports = [...require("@fluid-project/eslint-plugin-fluid-lint").configs.recommended];` - Infusion's
+configuration, [@fluid-project/eslint-config-infusion-6](../eslint-config-infusion-6/README.md), does so. It is released
+as a tarball attached to its GitHub release, and installed by its URL with
+[@fluid-project/fluid-lint](../fluid-lint/README.md), which it names as a peer dependency - see the configuration's
+README. Within this repository it is a workspace.
 
-The plugin loads fluid-lint's ES module with `require`, which needs node 22.12 or later. fluid-lint's own packages must
-be installed in `packages/fluid-lint`.
+The plugin loads fluid-lint's ES module with `require`, which needs node 22.12 or later.
 
 **Tests:** run `npm test` in this directory to run [`test/pluginTests.js`](test/pluginTests.js) through ESLint's API.

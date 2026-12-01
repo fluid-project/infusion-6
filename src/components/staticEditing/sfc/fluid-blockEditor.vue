@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // The block editor - a mixin layer making a block of rendered markdown editable in place, for people who never want to
 // see a "#". Broadcast by the extension's editing root, beside fluid.withEditing, onto each component rendering a block
 // of content, e.g. wend.content - see bridge.js. A successor of Infusion's pell-edit demo, without execCommand.
@@ -947,7 +949,9 @@ fluid.blockEditor.showDropCaret = function (place) {
 /**
  * Cease showing where something dragged would land
  */
-fluid.blockEditor.hideDropCaret = () => fluid.blockEditor.showDropCaret(null);
+fluid.blockEditor.hideDropCaret = () => {
+    fluid.blockEditor.showDropCaret(null);
+};
 
 // A drag ended anywhere, e.g. abandoned with Escape, leaves no caret behind
 document.addEventListener("dragend", fluid.blockEditor.hideDropCaret);

@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // A list of pages - Hugo's _default/list.html. The page record of a list page carries a `paginator` holding the
 // permalinks of the pages on this page of the list, and those of its neighbouring pages - see siteModel.js. Each page
 // of a paginated list is a separate document, so pagination is decided entirely by the site model.

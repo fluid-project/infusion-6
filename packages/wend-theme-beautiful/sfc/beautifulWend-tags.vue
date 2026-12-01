@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // The tag links of a post - the {{ if .Params.tags }} blocks of Hugo's single.html and post_preview.html
 fluid.def("beautifulWend.tags", {
     tags: [],

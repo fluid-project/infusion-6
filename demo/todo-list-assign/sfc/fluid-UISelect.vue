@@ -1,4 +1,5 @@
 <script>
+"use strict";
 
 fluid.def("fluid.UISelect", {
     $layers: "fluid.component",
@@ -11,7 +12,7 @@ fluid.def("fluid.UISelect", {
     updateSelection: {
         $method: {
             func: (self, e) => {
-                self.selection = e.target.value
+                self.selection = e.target.value;
             },
             args: ["{self}", "{0}:event"]
         }

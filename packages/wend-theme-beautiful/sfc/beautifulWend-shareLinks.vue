@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // Social share links - Hugo's partials/share-links.html. Hugo's `urlquery` filter becomes a computed member; Hugo's
 // templates also escape {{ .Title }} contextually within the URL, which Infusion's interpolation does not.
 fluid.def("beautifulWend.shareLinks", {

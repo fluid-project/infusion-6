@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // One collapsible panel of the taxonomy accordion
 fluid.def("beautifulWend.termPanel", {
     anchor: "$compute:beautifulWend.urlize({self}.term.name)",

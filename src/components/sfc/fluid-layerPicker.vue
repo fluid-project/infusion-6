@@ -8,6 +8,8 @@
  * a layer is chosen, and "fluidlayerdelete" {layer} as one is asked to be deleted - the picker deletes nothing itself.
  * Its creator supplies the layers listed, and the one chosen, which it should update on "fluidlayerchoose".
  */
+
+"use strict";
 fluid.def("fluid.layerPicker", {
     $layers: "fluid.viewComponent",
     // {LayerPickerEntry[]} The layers listed, as `{layer, note}`, where `note` describes it beside its name, e.g. "held in

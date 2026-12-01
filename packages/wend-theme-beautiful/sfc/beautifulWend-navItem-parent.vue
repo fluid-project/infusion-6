@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // A navigation entry with a dropdown of children - the {{ if .HasChildren }} branch of Hugo's nav.html
 fluid.def("beautifulWend.navItem.parent", {
     children: {

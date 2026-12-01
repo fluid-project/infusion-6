@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // Hugo's _default/list.html for a single taxonomy term such as /tags/reactivity/, whose heading is prefixed with "#"
 // - the {{ if .Data.Singular }}#{{ end }} of header.html
 fluid.def("beautifulWend.kind.term", {

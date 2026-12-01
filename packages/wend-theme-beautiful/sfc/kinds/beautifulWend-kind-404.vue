@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // Hugo's 404.html, whose {{ define "header" }} block is empty. The header subcomponent is removed with `null`, which
 // also leaves its @id element out of the document. Hugo's head.html adds a <base> for the 404 kind, since the page is
 // served at whatever URL was missing, against which its relative URLs would not resolve.

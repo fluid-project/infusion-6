@@ -1592,6 +1592,25 @@ export const lintJsStyle = function (text, offset = 0, diagnostics = []) {
 };
 
 /**
+ * Find the JavaScript of a Single File Component - the text of each <script> at its top level, not loaded from
+ * elsewhere. A <script> within its template is markup, and is not among them - as `lintSfc` lints them
+ * @param {String} text - The SFC
+ * @return {Object[]} Each block, as {text, from} - its text, and the position in the SFC at which it begins
+ */
+export const scriptBlocks = function (text) {
+    const blocks = [];
+    sfcHtmlParser.parse(text).iterate({
+        enter: ref => {
+            const element = ref.name === "ScriptText" ? ref.node.parent : null;
+            if (element && element.parent && element.parent.name === "Document") {
+                blocks.push({text: text.slice(ref.from, ref.to), from: ref.from});
+            }
+        }
+    });
+    return blocks;
+};
+
+/**
  * Lint a Single File Component - the JavaScript of each <script> not loaded from elsewhere, the interpolations and
  * markup of its <template>, and the CSS of each <style>
  * @param {String} text - The SFC

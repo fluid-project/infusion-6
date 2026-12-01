@@ -2,6 +2,8 @@
 <fluid-import src="../../askAnything/fluid-askAnything.vue"></fluid-import>
 
 <script>
+"use strict";
+
 // The "Ask me anything" panel as the editing panel of a wend site hosts it, disclosed at the panel's foot - see
 // fluid.staticEditing.toggleAI. What it converses about is the page edited: its widgets, the live components of the
 // elements its source holds, form the arena (see fluid-ai-arena.js), and the source itself, its markdown, is sent with

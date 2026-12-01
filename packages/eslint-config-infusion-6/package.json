@@ -1,9 +1,20 @@
 {
-    "name": "eslint-config-infusion-6",
+    "name": "@fluid-project/eslint-config-infusion-6",
     "version": "1.0.0",
-    "private": true,
+    "publishConfig": {
+        "access": "public"
+    },
     "description": "The ESLint configuration of Infusion 6 - the rules of eslint-config-fluid, which it replaces, with Infusion's own settings, as an ESLint flat configuration",
     "license": "(BSD-3-Clause OR ECL-2.0)",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/fluid-project/infusion-6.git",
+        "directory": "packages/eslint-config-infusion-6"
+    },
+    "files": [
+        "index.js",
+        "README.md"
+    ],
     "main": "index.js",
     "dependencies": {
         "@stylistic/eslint-plugin": "6.0.1",
@@ -12,6 +23,6 @@
     },
     "peerDependencies": {
         "eslint": ">=10",
-        "eslint-plugin-fluid-lint": "*"
+        "@fluid-project/eslint-plugin-fluid-lint": "^1.0.0"
     }
 }

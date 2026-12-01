@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // Multilingual support - replaces the {{ if .Site.IsMultiLingual }} block of Hugo's nav.html and the
 // {{ if .IsTranslated }} block of post_meta.html. The *language* of the site is not an adaptation - it selects the
 // i18n layer of beautifulWend.site and binds <html lang> directly.

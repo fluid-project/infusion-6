@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // The summary of one page within a list - Hugo's partials/post_preview.html. Holds the listed page's record as `page`,
 // distinct from the document's own `{document}.page`.
 fluid.def("beautifulWend.postPreview", {

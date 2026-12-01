@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // A redirecting alias document - Hugo's alias.html, written at page/1/ beneath each paginated list. Created by
 // beautifulWend.site's `aliasDocuments` list, with the alias record `{permalink, outputPath, target}` as the iteration variable
 // `alias`, each rendering into an output document of its own at the alias's URL.

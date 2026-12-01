@@ -29,14 +29,25 @@ const eslint = new ESLint({
     overrideConfig: [{files: ["**/*.js"], languageOptions: {ecmaVersion: 2022, sourceType: "script"}}, ...plugin.configs.recommended]
 });
 
+// As above, with rules of ESLint's own applied to JavaScript - as a project's configuration applies them - and with
+// their fixes applied
+const ruleConfig = [{
+    files: ["**/*.js"],
+    languageOptions: {ecmaVersion: 2022, sourceType: "script", globals: {fluid: "readonly"}},
+    rules: {"semi": "error", "no-undef": "error", "no-unused-vars": "error"}
+}, ...plugin.configs.recommended];
+const ruleLinter = new ESLint({overrideConfigFile: true, overrideConfig: ruleConfig});
+const fixingLinter = new ESLint({overrideConfigFile: true, overrideConfig: ruleConfig, fix: true});
+
 /**
  * Lint a text through ESLint
  * @param {String} text - The text
  * @param {String} filePath - The name of its file, whose extension selects how it is linted
+ * @param {ESLint} [linter] - The linter - by default, one applying fluid-lint's rules alone
  * @return {Promise<Object[]>} ESLint's messages
  */
-const messagesOf = async function (text, filePath) {
-    const [result] = await eslint.lintText(text, {filePath});
+const messagesOf = async function (text, filePath, linter = eslint) {
+    const [result] = await linter.lintText(text, {filePath});
     return result.messages;
 };
 
@@ -71,6 +82,31 @@ const run = async function () {
 
     const sfcClean = await messagesOf(`<script>\nfluid.def("my.b", {$layers: "fluid.templateViewComponent"});\n</script>\n<template><p>@{title}</p></template>\n`, "clean.vue");
     expect(sfcClean.length === 0, "A well-formed SFC lints clean");
+
+    // The JavaScript of an SFC, linted by the rules applied to JavaScript files
+    const sfcSyntax = await messagesOf(`<template><p></p></template>\n<script>\nfluid.def("my.b", {\n    a: 1,,\n});\n</script>\n`, "syntax.vue");
+    expect(sfcSyntax.length === 1 && sfcSyntax[0].fatal && sfcSyntax[0].line === 4,
+        "A syntax error in an SFC's script is reported, at its line of the SFC: " + JSON.stringify(sfcSyntax));
+
+    const sfcRules = [`<template>\n    <p>@{title}</p>\n</template>\n<script>\nfluid.def("my.b", {\n    $layers: "fluid.templateViewComponent"\n});\n`,
+        `my.b.f = function () {\n    return undeclared\n};\n</script>\n<script>\nconst unused = 1;\n</script>\n`].join("");
+    const ruled = await messagesOf(sfcRules, "ruled.vue", ruleLinter);
+    const byRule = Object.fromEntries(ruled.map(message => [message.ruleId, message]));
+    expect(byRule.semi && byRule.semi.line === 9 && byRule.semi.column === 22,
+        "A rule of JavaScript is applied to an SFC's script, at its line and column of the SFC: " + JSON.stringify(byRule.semi));
+    expect(byRule["no-undef"] && byRule["no-undef"].line === 9 && /undeclared/.test(byRule["no-undef"].message),
+        "An undeclared name in an SFC's script is reported");
+    expect(byRule["no-unused-vars"] && byRule["no-unused-vars"].line === 13, "as is one of its second script, at its line of the SFC");
+    expect(!ruled.some(message => message.ruleId === "no-undef" && /'my'/.test(message.message)),
+        "The root of a layer an SFC defines is a global, as Infusion makes it");
+    expect(ruled.length === 3, "and its declaration is not itself reported: " + JSON.stringify(ruled.map(message => message.ruleId)));
+
+    const [fixed] = await fixingLinter.lintText(sfcRules, {filePath: "fixed.vue"});
+    expect(fixed.output && fixed.output.includes("    return undeclared;\n") && fixed.output.split("\n").length === sfcRules.split("\n").length,
+        "ESLint's fix of an SFC's script is applied at its place in the SFC");
+
+    const inTemplate = await messagesOf(`<template>\n    <script>not JavaScript at all</script>\n</template>\n`, "markup.vue", ruleLinter);
+    expect(inTemplate.length === 0, "A <script> within an SFC's template is markup, not linted as JavaScript");
 
     console.log(`# ${passed} passed, ${failures.length} failed`);
     if (failures.length > 0) {

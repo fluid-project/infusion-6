@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 fluid.def("beautifulWend.footer.disclaimer", {
     view: {
         $component: {

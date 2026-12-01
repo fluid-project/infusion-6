@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // Comments via giscus. Selected by the site parameter `commentsLayer` so that another provider (Disqus, staticman) is a
 // matter of configuration. The discussions it shows are those of the site's `params.giscus`, as giscus.app gives them
 // for a repository, e.g. {"repo": "owner/name", "repoId": "R_...", "category": "Announcements", "categoryId": "DIC_..."}

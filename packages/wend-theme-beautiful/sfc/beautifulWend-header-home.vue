@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // The home page header - the {{ if .IsHome }} branches of Hugo's header.html. A partial template adds the avatar and
 // media icons before the heading, and the title and subtitle come from site parameters rather than the page.
 fluid.def("beautifulWend.header.home", {

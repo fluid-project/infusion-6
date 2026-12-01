@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 fluid.def("fluid.demos.todoList", {
     $layers: "fluid.component",
     view: {

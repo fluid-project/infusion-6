@@ -2,6 +2,8 @@
 <fluid-import src="fluid-markdownBlock.vue"></fluid-import>
 
 <script>
+"use strict";
+
 // One entry in the conversation of the "Ask me anything" panel, created by $for over {askAnything}.state.entries
 fluid.def("fluid.askAnythingEntry", {
     // Variable injected by $for, a ChatEntry as described in fluid-ai.js

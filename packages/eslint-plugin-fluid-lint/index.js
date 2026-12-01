@@ -7,12 +7,17 @@
 // - The rules `fluid-lint/errors` and `fluid-lint/warnings` report fluid-lint's diagnostics of each severity in
 //   JavaScript, so that each may be configured, or disabled by a comment, as any other rule
 // - The processor `fluid-lint/vue` lints a Single File Component whole, since ESLint does not parse one of itself.
-//   Its diagnostics are reported under the same rule names, at the severity fluid-lint gives them
+//   Its diagnostics are reported under the same rule names, at the severity fluid-lint gives them. The JavaScript of
+//   each <script> at its top level is also given to ESLint, as a block named "<n>.js", so that the rules applied to
+//   JavaScript files apply to it, and their messages and fixes are reported at its place in the SFC. fluid-lint's own
+//   rules are not applied to the blocks, since its linting of the SFC whole covers them. The root of the name of each
+//   layer a block defines, e.g. "wend" of fluid.def("wend.shortcode.figure", ...), is declared to ESLint as a global,
+//   since Infusion makes it one
 //
 // fluid-lint is an ES module, loaded by require, as node supports from version 22.12. A fix which fluid-lint proposes
 // is offered as a suggestion rather than applied by --fix, since it is a guess at what was meant.
 
-const {lint} = require("../fluid-lint/src/fluidLint.js");
+const {lint, scriptBlocks} = require("@fluid-project/fluid-lint");
 
 const ruleNames = {error: "errors", warning: "warnings"};
 
@@ -106,7 +111,50 @@ const locOf = function (lineStarts, pos) {
     return {line: line + 1, column: pos - lineStarts[line] + 1};
 };
 
-// The messages of fluid-lint for each SFC, held from preprocess to postprocess
+/**
+ * Declare to ESLint, in a comment, the globals which a block of JavaScript makes by defining layers - the root of the
+ * name of each, which Infusion creates as a global as the layer is defined, other than `fluid`, a global already
+ * @param {String} text - The block's text
+ * @return {String} The comment, or "" if the block defines none
+ */
+const globalsComment = function (text) {
+    const roots = new Set([...text.matchAll(/\bfluid\.def\(\s*["']([A-Za-z_$][\w$]*)[.]/g)].map(match => match[1]));
+    roots.delete("fluid");
+    return roots.size > 0 ? "/* global " + [...roots].join(", ") + " */" : "";
+};
+
+/**
+ * Shift a fix, or the fix of a suggestion, made within a block of an SFC, to where the block lies in the SFC
+ * @param {Object} fix - The fix, as {range, text}
+ * @param {Object} block - The block, as {from, prefix} - the position in the SFC at which it begins, and the text
+ * prefixed to it as it is linted
+ * @return {Object} The fix, as made within the SFC
+ */
+const shiftFix = (fix, block) => ({range: fix.range.map(pos => pos - block.prefix.length + block.from), text: fix.text});
+
+/**
+ * Convert a message of ESLint's linting of a block of an SFC into one of the SFC - its location, and those of its fix
+ * and suggestions
+ * @param {Object} message - The message, of the block
+ * @param {Object} block - The block, as {from, loc, prefix} - the position in the SFC at which it begins, its location,
+ * and the text prefixed to its first line as it is linted
+ * @return {Object} The message, of the SFC
+ */
+const shiftMessage = function (message, block) {
+    const lineOf = line => line === undefined ? undefined : line + block.loc.line - 1;
+    const columnOf = (line, column) => line === 1 && column !== undefined ? Math.max(1, column - block.prefix.length) + block.loc.column - 1 : column;
+    const togo = {...message, line: lineOf(message.line), column: columnOf(message.line, message.column),
+        endLine: lineOf(message.endLine), endColumn: columnOf(message.endLine, message.endColumn)};
+    if (message.fix) {
+        togo.fix = shiftFix(message.fix, block);
+    }
+    if (message.suggestions) {
+        togo.suggestions = message.suggestions.map(suggestion => ({...suggestion, fix: shiftFix(suggestion.fix, block)}));
+    }
+    return togo;
+};
+
+// The messages of fluid-lint for each SFC, and its blocks of JavaScript, held from preprocess to postprocess
 const pending = new Map();
 
 const vueProcessor = {
@@ -114,10 +162,10 @@ const vueProcessor = {
         name: "fluid-lint/vue"
     },
     /**
-     * Lint an SFC whole, holding its messages for postprocess - no block is returned for ESLint to parse
+     * Lint an SFC whole, holding its messages for postprocess, and return its JavaScript for ESLint to lint
      * @param {String} text - The SFC
      * @param {String} filename - Its file name
-     * @return {Object[]} The blocks to be linted by ESLint - none
+     * @return {Object[]} The blocks to be linted by ESLint - the text of each <script> at its top level, as {text, filename}
      */
     preprocess: function (text, filename) {
         const lineStarts = [0];
@@ -145,26 +193,34 @@ const vueProcessor = {
             }
             return message;
         });
-        pending.set(filename, messages);
-        return [];
+        const blocks = scriptBlocks(text).map(block => ({...block, loc: locOf(lineStarts, block.from), prefix: globalsComment(block.text)}));
+        pending.set(filename, {messages, blocks});
+        return blocks.map((block, i) => ({text: block.prefix + block.text, filename: i + ".js"}));
     },
     /**
-     * Return the messages held for an SFC
-     * @param {Object[][]} messageLists - The messages of ESLint's linting of each block - none
+     * Return the messages of an SFC - those held from fluid-lint's linting of it, and those of ESLint's linting of each
+     * of its blocks of JavaScript, at their places in the SFC
+     * @param {Object[][]} messageLists - The messages of ESLint's linting of each block
      * @param {String} filename - The file name of the SFC
-     * @return {Object[]} Its messages
+     * @return {Object[]} Its messages, in order of position
      */
     postprocess: function (messageLists, filename) {
-        const togo = pending.get(filename) || [];
+        const held = pending.get(filename) || {messages: [], blocks: []};
         pending.delete(filename);
-        return togo;
+        // A message within the comment declaring a block's globals, e.g. that one is unused, is of nothing in the SFC
+        const ofSFC = (message, block) => !(message.line === 1 && message.column <= block.prefix.length);
+        const fromBlocks = messageLists.flatMap((list, i) => list.filter(message => ofSFC(message, held.blocks[i]))
+            .map(message => shiftMessage(message, held.blocks[i])));
+        return [...held.messages, ...fromBlocks].sort((a, b) => a.line - b.line || a.column - b.column);
     },
-    supportsAutofix: false
+    // ESLint's fixes of a block, e.g. of its layout, are applied to the SFC - fluid-lint's own are offered only as
+    // suggestions
+    supportsAutofix: true
 };
 
 const plugin = {
     meta: {
-        name: "eslint-plugin-fluid-lint",
+        name: "@fluid-project/eslint-plugin-fluid-lint",
         version: "1.0.0"
     },
     rules: {
@@ -190,6 +246,14 @@ plugin.configs = {
         name: "fluid-lint/vue",
         files: ["**/*.vue"],
         processor: "fluid-lint/vue"
+    }, {
+        // The JavaScript of an SFC, linted by fluid-lint with the SFC whole - see the processor
+        name: "fluid-lint/vue-blocks",
+        files: ["**/*.vue/**"],
+        rules: {
+            "fluid-lint/errors": "off",
+            "fluid-lint/warnings": "off"
+        }
     }]
 };
 

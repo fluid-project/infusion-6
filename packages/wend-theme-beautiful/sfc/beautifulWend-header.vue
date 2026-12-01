@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // The page header - Hugo's partials/header.html, shorn of its {{ if .IsHome }} and {{ if eq .Type "post" }} branches,
 // which are supplied by the layers in packages/wend-theme-beautiful/sfc/kinds/. What remains are the "knobs" those layers turn: `title`,
 // `subtitle`, `bigimg` and `showRule`. Optional elements are written with @if, so that they are

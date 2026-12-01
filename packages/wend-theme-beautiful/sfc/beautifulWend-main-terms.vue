@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // All the terms of a taxonomy as an accordion - Hugo's _default/terms.html. The site model supplies the terms, ordered
 // by count, as `page.data.terms`, each with `name`, `count` and `pages`.
 fluid.def("beautifulWend.main.terms", {

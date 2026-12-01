@@ -1,4 +1,4 @@
-# eslint-config-infusion-6
+# @fluid-project/eslint-config-infusion-6
 
 The ESLint configuration of Infusion 6, as a flat configuration for ESLint 10. It replaces
 [eslint-config-fluid](https://github.com/fluid-project/eslint-config-fluid) 2.1.1, together with the settings that
@@ -27,7 +27,7 @@ Some defaults changed between ESLint 8 and 10, and the old behaviour is kept:
 ```js
 "use strict";
 
-const infusion = require("eslint-config-infusion-6");
+const infusion = require("@fluid-project/eslint-config-infusion-6");
 
 module.exports = [
     {ignores: ["**/lib/**"]},
@@ -44,5 +44,24 @@ module.exports = [
 ESLint 10 reports `/* eslint-env */` comments as errors, so environments must be given in the configuration, by file.
 Infusion's own [`eslint.config.js`](../../eslint.config.js) is a complete example.
 
-The package is private for now and is installed from this directory (`file:packages/eslint-config-infusion-6`).
-eslint-plugin-fluid-lint, which it requires, is installed the same way.
+## Installation
+
+The package is released from this repository with Infusion's other packages, as a tarball attached to its GitHub
+release, e.g. `@fluid-project/eslint-config-infusion-6@1.0.0` - see [the releases](https://github.com/fluid-project/infusion-6/releases). A project installs
+it, and the two packages it requires, which it names as peer dependencies, by the URLs of their tarballs, together
+with ESLint 10:
+
+```json
+"devDependencies": {
+    "eslint": "10.15.0",
+    "@fluid-project/fluid-lint": "https://github.com/fluid-project/infusion-6/releases/download/%40fluid-project/fluid-lint%401.0.0/fluid-project-fluid-lint-1.0.0.tgz",
+    "@fluid-project/eslint-plugin-fluid-lint": "https://github.com/fluid-project/infusion-6/releases/download/%40fluid-project/eslint-plugin-fluid-lint%401.0.0/fluid-project-eslint-plugin-fluid-lint-1.0.0.tgz",
+    "@fluid-project/eslint-config-infusion-6": "https://github.com/fluid-project/infusion-6/releases/download/%40fluid-project/eslint-config-infusion-6%401.0.0/fluid-project-eslint-config-infusion-6-1.0.0.tgz"
+}
+```
+
+The peer dependencies must be named so, since they are not in the npm registry, from which npm would otherwise install
+them. `node scripts/useRelease.js <project>` points a project which names them at the versions of this checkout.
+fluid-lint's summary formatter, as `npm run lint` uses it, is
+`./node_modules/@fluid-project/fluid-lint/eslint-summary-formatter.cjs`. Within this repository the three are
+workspaces, linked into `node_modules/@fluid-project/` by `npm install`.

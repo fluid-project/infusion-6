@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // Port of a-scratch/react-originals/my-story-time.js
 
 fluid.def("fluid.demos.storyTime", {

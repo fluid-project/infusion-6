@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // Newer/older links between pages of a paginated list - the pager blocks of Hugo's list.html and index.html
 fluid.def("beautifulWend.listPager", {
     paginator: "{document}.page.paginator"

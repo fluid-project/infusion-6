@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // The home page - Hugo's index.html, a list of the pages in the site's `mainSections` beneath the home page's own
 // content. Differs from beautifulWend.main.list only in its markup, so it derives from it and supplies its own template.
 fluid.def("beautifulWend.main.home", {

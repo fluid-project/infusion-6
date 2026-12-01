@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // Overrides the CDN URLs of the document's assets with local ones. Purely data: the keyed asset records merge member by
 // member, so only `href`/`src` are replaced and each asset keeps its place in the order.
 // Relies on a linkage's output layers being stronger than the layers that matched its input.

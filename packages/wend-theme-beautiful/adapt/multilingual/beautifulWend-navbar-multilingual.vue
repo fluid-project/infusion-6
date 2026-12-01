@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // Adds a language switcher entry to the navigation bar, after any search entry
 fluid.def("beautifulWend.navbar.multilingual", {
     extraItems: {

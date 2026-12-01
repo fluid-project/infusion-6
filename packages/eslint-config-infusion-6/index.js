@@ -28,7 +28,7 @@
 const globals = require("globals");
 const jsdoc = require("eslint-plugin-jsdoc");
 const stylistic = require("@stylistic/eslint-plugin");
-const fluidLint = require("eslint-plugin-fluid-lint");
+const fluidLint = require("@fluid-project/eslint-plugin-fluid-lint");
 
 const scriptFiles = ["**/*.js", "**/*.cjs", "**/*.mjs"];
 

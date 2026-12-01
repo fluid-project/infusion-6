@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // Previous/next links between pages of a section - the {{ if ne .Type "page" }} block of Hugo's single.html.
 // The site model supplies `prevInSection` and `nextInSection` as page summaries.
 fluid.def("beautifulWend.pager", {

@@ -258,6 +258,8 @@ fluid.titleTooltips.unbind = function (record) {
 </script>
 
 <script>
+"use strict";
+
 // Shows the titles of the elements hovered within `titleScope` as tooltips placed by Popper, in place of the browser's -
 // see fluid.titleTooltips.bind. Those who manage their own lifecycle may call fluid.titleTooltips.bind directly
 fluid.def("fluid.titleTooltips", {

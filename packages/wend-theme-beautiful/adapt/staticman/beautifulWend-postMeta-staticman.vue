@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // Appends the comment count to a post's date line, from the comments held in the site's data - Hugo's
 // .Site.Data.comments, keyed by the post's permalink with slashes removed
 fluid.def("beautifulWend.postMeta.staticman", {

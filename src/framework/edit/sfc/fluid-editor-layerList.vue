@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 fluid.def("fluid.editor.layerList", {
     layerList: {
         $compute: {
@@ -32,7 +34,7 @@ fluid.def("fluid.editor.layerList", {
     $variety: "frameworkAux"
 });
 
-fluid.editor.layerList.newLayer = function (self) {
+fluid.editor.layerList.newLayer = function () {
     alert("New layer");
 };
 

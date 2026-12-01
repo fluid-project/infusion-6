@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // The "last modified" line of a standalone page - Hugo's partials/page_meta.html
 fluid.def("beautifulWend.pageMeta", {
     lastModText: "$compute:beautifulWend.pageMeta.lastModText({document}.page, {site}.config.params.dateFormat, {site}.lang, {i18n}.strings.lastModified)"

@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 fluid.def("fluid.demos.assigneeControl", {
     enabled: false,
     assigneeLinkage: {
@@ -22,7 +24,7 @@ fluid.def("fluid.demos.assigneeControl", {
     updateEnabled: {
         $method: {
             func: (self, e) => {
-                self.enabled = e.target.checked
+                self.enabled = e.target.checked;
             },
             args: ["{self}", "{0}:event"]
         }

@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // Adds the Piwik tracker script, and its <noscript> image tracker after the footer
 fluid.def("beautifulWend.document.piwik", {
     view: {

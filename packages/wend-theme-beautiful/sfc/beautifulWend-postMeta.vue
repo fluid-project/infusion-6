@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // The date line of a post - Hugo's partials/post_meta.html. The staticman comment count and the translations list are
 // contributed by beautifulWend.postMeta.staticman and beautifulWend.postMeta.translations, broadcast by their features' linkages.
 fluid.def("beautifulWend.postMeta", {

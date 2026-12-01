@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // English strings, transcribed from Beautiful Hugo's i18n/en.yaml. In practice these would be loaded from the
 // YAML file by the site model rather than restated.
 fluid.def("beautifulWend.i18n.en", {

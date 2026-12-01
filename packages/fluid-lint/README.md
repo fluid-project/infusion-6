@@ -1,4 +1,4 @@
-# fluid-lint
+# @fluid-project/fluid-lint
 
 Linting of Infusion 6 JavaScript and Single File Components, for CodeMirror 6 and for node.
 

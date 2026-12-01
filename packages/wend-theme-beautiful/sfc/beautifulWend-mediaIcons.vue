@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // Social media icons on the home page header - Hugo's links to the author's profiles. Each is a member of the site's
 // `params.mediaIcons`, e.g. {"title": "GitHub profile", "href": "https://github.com/x", "icon": "fab fa-github-alt"},
 // `icon` being the classes of a Font Awesome icon. A site lists none by default.

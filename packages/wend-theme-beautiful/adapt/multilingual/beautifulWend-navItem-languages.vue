@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // Hugo distinguishes between two and three or more languages - a single link versus a dropdown. Only the dropdown is
 // sketched here.
 fluid.def("beautifulWend.navItem.languages", {

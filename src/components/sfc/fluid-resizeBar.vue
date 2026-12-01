@@ -9,6 +9,8 @@
  * `flex-basis` with `flex-grow` of 0, leaving `flex-shrink` alone so that the bar's own size is absorbed by the panes -
  * otherwise they are written as `width` or `height`.
  */
+
+"use strict";
 fluid.def("fluid.resizeBar", {
     $layers: "fluid.component",
     // {Element} The element before the bar - must be supplied by the creator

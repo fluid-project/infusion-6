@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // Base layer for the {{ block "main" . }} slot of the document. Each kind layer substitutes a derived layer.
 fluid.def("beautifulWend.main", {
 });

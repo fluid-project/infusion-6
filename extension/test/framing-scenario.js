@@ -137,6 +137,9 @@ harness.scenario("Editing the framing of a page shows on every page until publis
         await list.waitForFunction(title => document.querySelector(".fluid-edit-panel textarea").value.includes(title),
             {timeout: 15000}, "A new" + (part === " post" ? " post" : ""));
     }
+    // The tab follows the post's path once its claim has moved to it, a little after its text is retitled
+    await list.waitForFunction(() => [...document.querySelectorAll(".fluid-edit-tab[data-fluid-tab-kind=\"new\"]")]
+        .some(tab => tab.title.endsWith("-a-new-post.md")), {timeout: 15000}).catch(() => null);
     const newTabs = await list.$$eval(".fluid-edit-tab[data-fluid-tab-kind=\"new\"]", tabs => tabs.map(tab => tab.title));
     expect(newTabs.length === 1 && newTabs[0].endsWith("-a-new-post.md"), "Retitling a new post keeps its single tab: " + JSON.stringify(newTabs));
     await list.click(".fluid-edit-discard");

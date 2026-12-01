@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // "See also" - the showRelatedPosts block of Hugo's single.html: pages sharing a tag with this one, excluding itself.
 // The theme's $.Scratch "has_related" dance becomes an @if on the length of the computed list.
 fluid.def("beautifulWend.relatedPosts", {

@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // Rendered page content - Hugo's {{ .Content }} and {{ .Summary }}, which are HTML produced by the content pipeline
 // (see packages/wend/js/siteModel.js).
 //
