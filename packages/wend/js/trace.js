@@ -947,8 +947,11 @@ wend.trace.insertProvenance = function (dokkument, record) {
     // Material of the build rather than of the page's templates, as is the script booting Infusion - so that the
     // page's component tree, booted over the page, leaves it alone - see fluid.classifyScriptNode
     script.setAttribute("fluid-hydrated", "provenance");
-    // Escape "<" so that no content of the record can close the script element
-    script.textContent = JSON.stringify(record).replace(/</g, "\\u003c");
+    // Escape "<" so that no content of the record can close the script element. Written one member to a line, and on
+    // lines of its own, so that a change to the record, e.g. on a release of wend, is a change of the lines it touches
+    // rather than of the whole of the page's head, which is otherwise one line. Only the script's text holds the line
+    // breaks, which its readers parse as JSON, so that the head gains no whitespace of its own
+    script.textContent = "\n" + JSON.stringify(record, null, 1).replace(/</g, "\\u003c") + "\n";
     dokkument.head.appendChild(script);
 };
 

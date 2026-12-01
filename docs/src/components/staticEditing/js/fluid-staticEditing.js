@@ -1792,14 +1792,16 @@ const fluidStaticEditingScope = function (fluid) {
     };
 
     /**
-     * Close every tab but the page's own - as once their edits are committed
+     * Close every tab but the page's own - as once their edits are committed. At a shadow URL the page's own source is
+     * the post it names, whose page it renders, so that, committed, the post stays shown and edited until it is
+     * published and the page goes to its own
      * @param {Object} edit - The controller
      * @return {Promise} Resolves once the panel shows the page's own source, or nothing, on a page with none
      */
     fluid.staticEditing.closeOtherTabs = function (edit) {
-        const own = edit.provenance.source ? edit.provenance.source.path : null;
+        const own = edit.provenance.source ? edit.provenance.source.path : edit.shadowPath || null;
         edit.tabPaths = own ? [own] : [];
-        if (edit.creating && edit.targetPath === edit.creating.path) {
+        if (edit.creating && edit.targetPath === edit.creating.path && edit.creating.path !== own) {
             edit.creating = null;
         }
         return edit.targetPath === own ? Promise.resolve(fluid.staticEditing.renderTabs(edit)) : fluid.staticEditing.switchTarget(edit, own);

@@ -49,8 +49,11 @@ harness.scenario("Writing a new post from the list, and browsing with the editor
     await list.click(".fluid-edit-new-post");
     await list.waitForFunction(() => /^#fluid-shadow=content\/post\/\d{4}-\d{2}-\d{2}-untitled\.md$/.test(location.hash), {timeout: 15000});
     await list.waitForSelector(".fluid-edit-new:not([hidden])", {timeout: 15000});
-    expect(await list.evaluate(() => document.querySelectorAll("article.post-preview").length === 0 && !!document.querySelector("[data-fluid-block=\"markdown\"]")),
-        "At its shadow URL, the list renders the new post's page in place of its own");
+    // The post's page is rendered once the YAML parser it reads front matter with is imported, a little after its panel
+    // shows it
+    const rendered = await list.waitForFunction(() => document.querySelectorAll("article.post-preview").length === 0 &&
+        !!document.querySelector("[data-fluid-block=\"markdown\"]"), {timeout: 15000}).then(() => true, () => false);
+    expect(rendered, "At its shadow URL, the list renders the new post's page in place of its own");
     await list.type(".fluid-edit-new-title", title);
     const slugged = /^content\/post\/\d{4}-\d{2}-\d{2}-a-post-written-in-place\.md$/;
     await list.waitForFunction(re => new RegExp(re).test(document.querySelector(".fluid-edit-path").textContent), {timeout: 15000}, slugged.source);
@@ -98,6 +101,13 @@ harness.scenario("Writing a new post from the list, and browsing with the editor
     await list.click(".fluid-edit-commit");
     await list.waitForFunction(() => document.querySelector(".fluid-edit-panel").getAttribute("data-fluid-claim-state") === "committed", {timeout: 15000});
     expect(mock.commits.length === 1 && slugged.test(mock.commits[0].path), "One commit, creating the new post");
+    // Committed, the post stays shown and edited at its shadow URL until it is published - rather than the panel being
+    // left editing nothing, as the list's own, which it has none of
+    await new Promise(resolve => setTimeout(resolve, 500));
+    const afterCommit = await list.evaluate(() => ({state: document.querySelector(".fluid-edit-panel").getAttribute("data-fluid-claim-state"),
+        shadow: location.hash, tabs: document.querySelectorAll(".fluid-edit-tab").length}));
+    expect(afterCommit.state === "committed" && /^#fluid-shadow=/.test(afterCommit.shadow) && afterCommit.tabs === 1,
+        "Committed, the post's panel still shows it committed, at its shadow URL: " + JSON.stringify(afterCommit));
     await mock.idle();
     expect(mock.runs.length === 1 && mock.runs[0].conclusion === "success", "The Action rebuilt the site: " +
         JSON.stringify(mock.runs.map(run => [run.conclusion, run.error && run.error.substring(0, 300)])));
