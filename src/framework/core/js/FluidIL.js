@@ -2291,6 +2291,58 @@ const $fluidILScope = function (fluid) {
      * @return {Function} A disposer function for the created effect. The function object includes a `$variety` property set to `"$effect"`.
      */
     fluid.expandEffectRecord = function (record, shadow, segs) {
+        let togo;
+        if (fluid.isClientOnlyEffect(shadow, segs)) {
+            togo = fluid.inertEffect(shadow, segs);
+        } else {
+            togo = fluid.expandLiveEffectRecord(record, shadow, segs);
+        }
+        return togo;
+    };
+
+    /**
+     * Determine whether an effect is not to be run in this host since it is written by a layer whose Single File
+     * Component holds a script for the browser alone, which this host, e.g. a static build, does not evaluate - such an
+     * effect may rely on what the script defines, e.g. a global `window.Chart`, and so either fail or, polling for it,
+     * never finish. Its rendering is left to the browser - see fluid.clientScriptLayers
+     * @param {Shadow} shadow - The shadow of the effect's component
+     * @param {String[]} segs - The path of the effect in its component
+     * @return {Boolean} `true` if the effect is not to be run
+     */
+    fluid.isClientOnlyEffect = function (shadow, segs) {
+        let togo = false;
+        if (fluid.clientScriptLayers && fluid.clientScriptLayers.size > 0 && !fluid.hostEvaluatesClientScripts()) {
+            const layerName = fluid.layerForSite({shadow, segs});
+            togo = !!layerName && fluid.clientScriptLayers.has(layerName);
+        }
+        return togo;
+    };
+
+    /**
+     * Make an effect which does nothing, standing in for one which is not to be run in this host - see
+     * fluid.isClientOnlyEffect
+     * @param {Shadow} shadow - The shadow of the effect's component
+     * @param {String[]} segs - The path of the effect in its component
+     * @return {Function} A disposer function for the effect, with `$variety` "$effect"
+     */
+    fluid.inertEffect = function (shadow, segs) {
+        const layerName = fluid.layerForSite({shadow, segs});
+        const togo = fluid.cell.effect(fluid.identity, [], {
+            name: `$effect at path ${segs} of component at path ${shadow.path}, not run since layer ${layerName} has a script for the browser alone`});
+        togo.$variety = "$effect";
+        fluid.log("Not running effect at path " + segs.join(".") + " of component at " + shadow.path + " - its layer " +
+            layerName + " has a script for the browser alone, which this host does not evaluate");
+        return togo;
+    };
+
+    /**
+     * Expand an effect-style function record into a reactive effect which runs - see fluid.expandEffectRecord
+     * @param {FuncRecord} record - The record describing the effect-style function
+     * @param {Shadow} shadow - The current component's shadow record
+     * @param {String[]} segs - The path where this effect record appears in its component
+     * @return {Function} A disposer function for the created effect, with `$variety` "$effect"
+     */
+    fluid.expandLiveEffectRecord = function (record, shadow, segs) {
         const {func, resolvedArgs} = fluid.resolveFuncRecord(record, shadow, [...segs, "$effect"]);
         const dispatch = fluid.makeFuncDispatcher(func);
         // Any cell the effect sets is marked with its declared source, e.g. "self" for changes it makes on behalf of its

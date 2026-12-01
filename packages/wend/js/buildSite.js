@@ -294,17 +294,43 @@ const main = async function () {
         console.error("No pages were rendered - unavailable components: ", JSON.stringify(fluid.unavailableComponents.get()));
         process.exitCode = 1;
     }
+    reportHostTimers(fluid.clearHostTimers());
     // The site is not destroyed - the process is about to exit, and tearing down so large a tree is costly
     return site;
 };
 
+/**
+ * Warn of the timers which page code left pending once the pages were written, which are cleared. Such a timer, e.g.
+ * one polling for a library which only a browser loads, as a script marked fluid-client, would otherwise hold the build
+ * open for ever
+ * @param {Object[]} timers - The timers cleared, `{kind, site}` - see fluid.pendingHostTimers
+ */
+const reportHostTimers = function (timers) {
+    if (timers.length > 0) {
+        const bySite = new Map();
+        timers.forEach(({kind, site}) => {
+            const key = kind + " scheduled at " + (site || "an unknown site");
+            bySite.set(key, (bySite.get(key) || 0) + 1);
+        });
+        console.warn(`Warning: ${timers.length} ${timers.length === 1 ? "timer" : "timers"} set by page code ${timers.length === 1 ? "was" : "were"} still pending once the pages were written, and are cleared:`);
+        bySite.forEach((count, key) => console.warn("  " + key + (count > 1 ? " (" + count + ")" : "")));
+        console.warn("  If one polls for a library which only a browser loads, load the library in the widget's SFC by " +
+            "<script src=\"...\" fluid-client>, rather than in code - the effects of the SFC's layer then run once the " +
+            "library is loaded in the browser, and not in the build, which loads no such script, so need not poll for it");
+    }
+};
+
 let finished = false;
 
+// Once the pages are written, the build exits, though some handle opened by page code, e.g. a socket, is still open -
+// any timers it left are cleared and reported by reportHostTimers
 main().then(() => {
     finished = true;
+    process.exit();
 }, error => {
     console.error(error);
-    process.exitCode = 1;
+    reportHostTimers(fluid.clearHostTimers());
+    process.exit(1);
 });
 
 // node exits once no I/O or timer is outstanding - if the pages have not been written by then, the graph is
