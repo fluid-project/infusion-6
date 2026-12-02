@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // Port of a-scratch/react-originals/closest-node-finder.js
 
 fluid.def("fluid.demos.closestNoteFinder", {

@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 fluid.def("fluid.demos.todoItem.withAssignee", {
     $layers: "fluid.component",
     view: {
@@ -20,7 +22,7 @@ fluid.def("fluid.demos.todoItem.withAssignee", {
                 $compute: {
                     func: assignees => ["<none>", ...assignees],
                     args: "{assignees}.assignees"
-                },
+                }
             },
             // Rather than updating its own selection, write the choice straight back through the projection of the
             // todo to the source data - the selection above will then update from it

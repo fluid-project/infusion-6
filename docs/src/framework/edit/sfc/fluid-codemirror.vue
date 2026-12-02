@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // An editor of a layer's text within Infusion's editor, fluid.editor - a CodeMirror 6 editor from Infusion's one copy of
 // CodeMirror 6, `fluid.codemirror6`, the bundle of fluid-lint in src/lib/fluid-lint/. Its text is linted as it is
 // edited, by fluid-lint: errors - syntax, and records Infusion can't read - are marked red, and stylistic warnings,

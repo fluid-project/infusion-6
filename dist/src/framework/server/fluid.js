@@ -44,12 +44,52 @@ function buildPath(a, b) {
 // We achieve a lot of what we might want via "global.fluid = fluid" below. However, other top-level names constructed
 // via fluid.registerNamespace will not be exported up to the pan-global.
 
+/**
+ * The timers scheduled by code running in the context which are still to fire, each with the stack of its scheduling.
+ * A timer left pending, e.g. one polling for a library which only a browser loads, would otherwise hold node open for
+ * ever once a build has finished - see fluid.pendingHostTimers and fluid.clearHostTimers
+ * @type {Map<Object, {kind: String, scheduled: Error}>}
+ */
+const hostTimers = new Map();
+
+/**
+ * Wrap one of node's functions scheduling a timer so that the timer is recorded until it fires or is cleared
+ * @param {Function} schedule - setTimeout or setInterval
+ * @param {String} kind - "timeout" or "interval"
+ * @return {Function} The wrapped function
+ */
+const trackTimer = function (schedule, kind) {
+    return function (callback, ...rest) {
+        const scheduled = new Error("Timer scheduled");
+        let handle = null;
+        const wrapped = typeof callback === "function" && kind === "timeout" ? function (...args) {
+            hostTimers.delete(handle);
+            return callback.apply(this, args);
+        } : callback;
+        handle = schedule(wrapped, ...rest);
+        hostTimers.set(handle, {kind, scheduled});
+        return handle;
+    };
+};
+
+/**
+ * Wrap one of node's functions clearing a timer so that the timer is no longer recorded
+ * @param {Function} clear - clearTimeout or clearInterval
+ * @return {Function} The wrapped function
+ */
+const untrackTimer = function (clear) {
+    return function (handle) {
+        hostTimers.delete(handle);
+        return clear(handle);
+    };
+};
+
 const context = vm.createContext({
     console: console,
-    setTimeout: setTimeout,
-    clearTimeout: clearTimeout,
-    setInterval: setInterval,
-    clearInterval: clearInterval,
+    setTimeout: trackTimer(setTimeout, "timeout"),
+    clearTimeout: untrackTimer(clearTimeout),
+    setInterval: trackTimer(setInterval, "interval"),
+    clearInterval: untrackTimer(clearInterval),
     queueMicrotask: queueMicrotask,
     __dirname: __dirname,
     path: path,
@@ -115,5 +155,45 @@ fluid.module.register("infusion-6", moduleBaseDir);
 global.fluid = fluid;
 
 require("./server-support.js");
+
+/**
+ * The site in its scheduling of a timer - the first frame of its stack which is not the framework's own, or else the
+ * first frame
+ * @param {Error} scheduled - The error captured as the timer was scheduled
+ * @return {String} The site, e.g. "energy.renderChartJs (.../static/sfc/energy-chartChartJs.vue:9:9)", or "" if unknown
+ */
+const timerSite = function (scheduled) {
+    const frames = (scheduled.stack || "").split("\n").slice(1).map(line => line.trim().replace(/^at /, ""))
+        .filter(frame => !frame.includes(__filename));
+    const frameworkDir = path.join(moduleBaseDir, "src", "framework");
+    return frames.find(frame => !frame.includes(frameworkDir) && !frame.includes("node:")) || frames[0] || "";
+};
+
+/**
+ * The timers scheduled by code running in the context which have neither fired nor been cleared
+ * @return {Object[]} `{kind, site}` for each, `kind` "timeout" or "interval", `site` where it was scheduled
+ */
+fluid.pendingHostTimers = function () {
+    return [...hostTimers.values()].map(({kind, scheduled}) => ({kind, site: timerSite(scheduled)}));
+};
+
+/**
+ * Clear every timer scheduled by code running in the context which has neither fired nor been cleared, e.g. once a
+ * build has written its pages, so that none holds node open - a timer which reschedules itself, as one polling for a
+ * library only a browser loads does, otherwise never lets node exit
+ * @return {Object[]} The timers cleared, as by fluid.pendingHostTimers
+ */
+fluid.clearHostTimers = function () {
+    const togo = fluid.pendingHostTimers();
+    [...hostTimers.entries()].forEach(([handle, {kind}]) => {
+        if (kind === "interval") {
+            clearInterval(handle);
+        } else {
+            clearTimeout(handle);
+        }
+    });
+    hostTimers.clear();
+    return togo;
+};
 
 module.exports = fluid;

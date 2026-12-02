@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // The inspector - a widget showing the structure and source of the Infusion widget nearest it on the canvas, following
 // whichever widget is nearest as it is dragged about. Its upper left pane, "Containment", shows the tree of components
 // within the widget, each labelled by its member name in its parent, and its upper right pane, "Hierarchy", the
@@ -914,6 +916,8 @@ fluid.demos.inspector.renderGraphs = function (self, container, model, effective
  * @param {Number} widgetsVersion - The count of changes to the widgets on the canvas
  * @return {String[]} The problems
  */
+// widgetsVersion is read only so that the problems are found afresh as the widgets change
+// eslint-disable-next-line no-unused-vars
 fluid.demos.inspector.problems = function (shapeId, widgetsVersion) {
     const that = shapeId ? fluid.tldraw.widgetForShape(shapeId) : null;
     let togo = [];
@@ -1027,14 +1031,14 @@ fluid.demos.inspector.bindEditor = function (container, layerName, kind) {
             const doc = fluid.cell.untracked(() => fluid.ptf.layerToPart(layerName).body);
             holder.view = codemirror6.fluidEditor({parent: host, doc, kind,
                 extraDiagnostics: text => fluid.demos.inspector.problemDiagnostics(text, holder), onChange: text => {
-                if (!holder.syncing) {
-                    clearTimeout(holder.timer);
-                    holder.timer = setTimeout(() => {
-                        holder.timer = null;
-                        fluid.demos.inspector.applyEdit(holder, text);
-                    }, fluid.demos.inspector.applyDelay);
-                }
-            }});
+                    if (!holder.syncing) {
+                        clearTimeout(holder.timer);
+                        holder.timer = setTimeout(() => {
+                            holder.timer = null;
+                            fluid.demos.inspector.applyEdit(holder, text);
+                        }, fluid.demos.inspector.applyDelay);
+                    }
+                }});
             if (holder.pendingReveal) {
                 fluid.demos.inspector.reveal(holder, holder.pendingReveal);
             }

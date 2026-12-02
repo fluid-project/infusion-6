@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 fluid.def("fluid.demos.blogApp", {
     post: {
         $component: {
@@ -15,7 +17,7 @@ fluid.def("fluid.demos.blogApp", {
             "fluid.demos.divergencePost"
         ]
     }
-})
+});
 </script>
 <template>
     <div class="fl-blog-app">

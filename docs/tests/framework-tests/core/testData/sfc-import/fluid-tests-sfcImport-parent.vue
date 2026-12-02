@@ -2,6 +2,8 @@
 <script src="shared-lib.js"></script>
 <script src="client-lib.js" fluid-client data-fl-scope="global"></script>
 <script>
+"use strict";
+
 fluid.def("fluid.tests.sfcImport.parent", {
     child: {
         $component: {

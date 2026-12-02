@@ -245,6 +245,28 @@ fluid.tests.sfc.loadText = async function (layerName, text) {
     return fluid.layerRecToUnavailable(fluid.readLayer(layerName).get()) ?? fluid.def(layerName);
 };
 
+QUnit.test("Effects of a layer whose SFC holds a script for the browser alone run only where such scripts are evaluated", async function (assert) {
+    fluid.tests.sfc.clientEffectRuns = [];
+    fluid.tests.sfc.noteEffect = function (name) {
+        fluid.tests.sfc.clientEffectRuns.push(name);
+    };
+    fluid.def("fluid.tests.sfc.clientEffectPlain", {
+        plainEffect: "$effect:fluid.tests.sfc.noteEffect(plain)"
+    });
+    const layerName = "fluid.tests.sfc.clientEffect";
+    const sfc = "<script src=\"../testData/sfc-import/client-lib.js\" fluid-client data-fl-scope=\"global\"></script>\n" +
+        "<script>\nfluid.def(\"" + layerName + "\", {\n    $layers: \"fluid.component\",\n" +
+        "    clientEffect: \"$effect:fluid.tests.sfc.noteEffect(client)\"\n});\n</script>\n";
+    await fluid.tests.sfc.loadText(layerName, sfc);
+    assert.ok(fluid.clientScriptLayers.has(layerName), "The layer is noted as holding a script for the browser alone");
+    const that = fluid.component({$layers: [layerName, "fluid.tests.sfc.clientEffectPlain"]});
+    await fluid.cell.settle();
+    const evaluates = fluid.hostEvaluatesClientScripts();
+    assert.deepEqual(fluid.tests.sfc.clientEffectRuns.sort(), evaluates ? ["client", "plain"] : ["plain"],
+        "The effect written by the layer runs only in a host which evaluates scripts for the browser alone, and that of another layer always");
+    that.destroy();
+});
+
 QUnit.test("SFC defining its template twice is rejected", async function (assert) {
     const layerName = "fluid.tests.sfc.twoTemplates";
     const script = "<script>\nfluid.def(\"" + layerName + "\", {\n    $layers: \"fluid.component\",\n    view: {\n        $component: {\n"

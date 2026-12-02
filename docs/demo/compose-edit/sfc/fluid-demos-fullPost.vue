@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 fluid.def("fluid.demos.fullPost", {
     navbar: {
         $component: {
@@ -20,7 +22,7 @@ fluid.def("fluid.demos.fullPost", {
             $layers: ["fluid.demos.footer"]
         }
     }
-})
+});
 </script>
 <template>
     <div class="fl-fullpost">

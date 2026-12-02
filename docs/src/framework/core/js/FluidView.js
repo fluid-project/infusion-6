@@ -251,7 +251,9 @@ const fluidViewScope = function (fluid) {
         return begin + (scope !== "global" ? "(function () {" : "") + text +
             (scope !== "global" ? "\n}).call(globalThis);" : "") +
             (sfcLayer ? "\nfluid.endSFCScript();" : "") +
-            "\n//# sourceURL=" + absUrl;
+            // The script of an SFC supplied as text, e.g. a site's widget, has no URL - it is named by its layer, so
+            // that a stack through it, e.g. in the report of a timer left pending by a build, names where it is
+            "\n//# sourceURL=" + (absUrl || (sfcLayer ? "fluid-sfc:" + sfcLayer : absUrl));
     };
 
     /**
@@ -668,6 +670,15 @@ const fluidViewScope = function (fluid) {
     fluid.hostEvaluatesClientScripts = function () {
         return fluid.global.fluidHost?.evaluatesClientScripts ?? true;
     };
+
+    /**
+     * The layers whose Single File Components hold a script for the browser alone, bearing `fluid-client`, e.g. one
+     * loading a widget library. In a host which does not evaluate such scripts, e.g. a static build, the effects these
+     * layers write are not run, since they may rely on what the script defines, e.g. a global `window.Chart`, which
+     * would never arrive - see fluid.isClientOnlyEffect
+     * @type {Set<String>}
+     */
+    fluid.clientScriptLayers = new Set();
 
     /**
      * Record in a document a script for the browser alone which the host does not evaluate, as a link to its source
@@ -1896,6 +1907,9 @@ const fluidViewScope = function (fluid) {
                         fluid.decodeInjectSFCElement(dokkument, injRec, rec.url, oldInjRecs,
                             fluid.injectionStylesForRecord(injRec, dokkument))
                     ).filter(injRec => injRec);
+                    if (decoded.some(docInjRec => docInjRec.injRec.variety === "script" && docInjRec.injRec.client)) {
+                        fluid.clientScriptLayers.add(layerName);
+                    }
                     const shared = fluid.claimSharedScripts(dokkument, layerName, decoded);
                     claimed = shared.claimed;
                     // Load phase - acquire all material, executing nothing

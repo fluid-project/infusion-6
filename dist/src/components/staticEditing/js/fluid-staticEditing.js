@@ -134,6 +134,7 @@ const fluidStaticEditingScope = function (fluid) {
                 const labelNode = rowNode.querySelector(".fluid-edit-label");
                 labelNode.className = "fluid-edit-label fluid-edit-label-" + state;
                 labelNode.textContent = text;
+                fluid.staticEditing.renderLayerChanges(rowNode, state === "published" ? [] : fluid.staticEditing.layerChanges(edit, edit.claim));
                 rowNode.querySelector(".fluid-edit-label-commit").hidden = state !== "uncommitted";
                 rowNode.querySelector(".fluid-edit-label-discard").hidden = state !== "uncommitted" && state !== "conflict";
             } else {
@@ -143,6 +144,57 @@ const fluidStaticEditingScope = function (fluid) {
                 }
             }
         });
+    };
+
+    /**
+     * @typedef {Object} LayerChange
+     * @property {String} layer - The name of the widget's layer
+     * @property {String} change - "added", "modified" or "deleted"
+     */
+
+    /**
+     * The changes a claim holds to the site's widgets - the SFCs among its further files, each added, modified or
+     * deleted with it - so that they may be shown with it, though its text, e.g. a page whose only widget is deleted
+     * together with its layer, may show nothing of them
+     * @param {Object} edit - The controller
+     * @param {Claim|null} claim - The claim
+     * @return {LayerChange[]} The changes, by layer
+     */
+    fluid.staticEditing.layerChanges = function (edit, claim) {
+        const dir = edit.provenance.widgets ? edit.provenance.widgets.dir + "/" : null;
+        const files = claim && claim.files ? claim.files : {};
+        return dir ? Object.entries(files).filter(([path]) => path.startsWith(dir) && path.endsWith(".vue")).map(([path, file]) => ({
+            layer: path.substring(dir.length).replace(/\.vue$/, "").replace(/-/g, "."),
+            change: file.content === null ? "deleted" : file.baseSha ? "modified" : "added"
+        })).sort((a, b) => a.layer.localeCompare(b.layer)) : [];
+    };
+
+    /**
+     * Show a claim's changes to the site's widgets at the end of the label of its blocks, a tag for each - see
+     * layerChanges. The label's text is set afresh before, which removes any shown before
+     * @param {Element} row - The row
+     * @param {LayerChange[]} changes - The changes
+     */
+    fluid.staticEditing.renderLayerChanges = function (row, changes) {
+        let holder = row.querySelector(".fluid-edit-label-layers");
+        if (changes.length > 0) {
+            if (!holder) {
+                holder = document.createElement("span");
+                holder.className = "fluid-edit-label-layers";
+                row.querySelector(".fluid-edit-label").appendChild(holder);
+            }
+            holder.replaceChildren(...changes.map(({layer, change}) => {
+                const tag = document.createElement("span");
+                tag.className = "fluid-edit-label-layer fluid-edit-label-layer-" + change;
+                tag.setAttribute("data-layer", layer);
+                tag.setAttribute("data-change", change);
+                tag.textContent = layer + " " + change;
+                tag.title = "The widget layer " + layer + " is " + change + " with this edit";
+                return tag;
+            }));
+        } else if (holder) {
+            holder.remove();
+        }
     };
 
     /**
@@ -775,8 +827,16 @@ const fluidStaticEditingScope = function (fluid) {
             }
             fluid.staticEditing.updatePanel(edit);
             fluid.staticEditing.updateBadge(edit);
-            // Listed, and at its shadow URL rendered, as the site will once it is published
-            togo = fluid.staticEditing.showHeldPosts(edit);
+            // Listed, and at its shadow URL rendered, as the site will once it is published - and there, if it is edited
+            // in place, its blocks are given its text, as showText gives a page's own blocks the text of its claim
+            togo = fluid.staticEditing.showHeldPosts(edit).then(() => {
+                // A claim of an edit in place since moved on is not shown - the newer edit's claim follows - see onBlockEdit
+                const current = edit.blockEditText === undefined || claim.text === edit.blockEditText;
+                if (claim && claim.text === edit.blockEditText) {
+                    edit.blockEditText = undefined;
+                }
+                return claim && current && edit.shadowEditing && path === edit.shadowPath ? fluid.staticEditing.setShadowEditing(edit, claim) : null;
+            });
         } else {
             togo = fluid.staticEditing.showClaim(edit, claim);
         }
@@ -1232,8 +1292,10 @@ const fluidStaticEditingScope = function (fluid) {
      * @param {String} text - The edited source
      */
     fluid.staticEditing.onBlockEdit = function (edit, text) {
-        if (edit.provenance.source) {
-            edit.targetPath = edit.provenance.source.path;
+        // The page's own source, or the post it renders at its shadow URL
+        const path = edit.provenance.source ? edit.provenance.source.path : edit.shadowEditing ? edit.shadowPath : null;
+        if (path) {
+            edit.targetPath = path;
             // The newest edit in the page, which the page already shows - see showText
             edit.blockEditText = text;
             edit.source.setText(text);
@@ -1261,10 +1323,11 @@ const fluidStaticEditingScope = function (fluid) {
                     staticFiles: trace.staticFiles || {},
                     // The site's sources, so that a new post is given a path no other source holds
                     sources: Object.keys(trace.sources || {}),
-                    // The site's widgets, `{path, inherited, uses}` by layer, and the layers its pages hold, for telling
-                    // which are unused - see unusedLayers. A site built before they were traced records neither
+                    // The site's widgets, `{path, inherited, uses}` by layer, and the layers each page held as built,
+                    // with its source, for telling which are unused - see unusedLayers. A site built before they were
+                    // traced records neither
                     widgets: trace.widgets || null,
-                    pageLayers: [...new Set(Object.values(trace.pages).flatMap(record => record.layers || []))]
+                    pageLayers: Object.values(trace.pages).map(record => ({source: record.source || null, layers: record.layers || []}))
                 };
             }
         });
@@ -1352,9 +1415,26 @@ const fluidStaticEditingScope = function (fluid) {
     };
 
     /**
+     * The layers the site's pages hold as built, other than those of a page whose source is held in a claim, committed
+     * or not, or is being edited in the panel - what the claim or the edit holds stands for it instead, since the site
+     * has not been built from it yet. A page with no source of its own, e.g. a list of posts, is not counted - what it
+     * shows of a widget is drawn from the posts it lists, or from the site's templates, which every page shows
+     * @param {Object} edit - The controller
+     * @param {Claim[]} claims - Every claim held on the site's repository
+     * @return {String[]} The layers
+     */
+    fluid.staticEditing.builtPageLayers = function (edit, claims) {
+        const superseded = new Set([...claims.map(claim => claim.path), edit.targetPath].filter(path => path));
+        return (edit.site ? edit.site.pageLayers : []).filter(page => page.source && !superseded.has(page.source))
+            .flatMap(page => page.layers);
+    };
+
+    /**
      * Determine which of the site's widgets are used nowhere - neither on any page the site publishes, nor in any edit
-     * held in this browser, nor by any widget which is used, which may make or build on it - and so may be deleted.
-     * One held by a base of the site is not the site's own to delete, and is never listed
+     * held in this browser, committed or not, nor by any widget which is used, which may make or build on it - and so
+     * may be deleted. A page whose source is edited counts by its edit rather than as it was built, so that a widget
+     * becomes unused as soon as the last of its uses is deleted from it - see builtPageLayers. One held by a base of the
+     * site is not the site's own to delete, and is never listed
      * @param {Object} edit - The controller
      * @param {WidgetLayer[]} widgets - The site's widgets, as by `siteWidgets`
      * @param {Claim[]} claims - Every claim held on the site's repository
@@ -1362,7 +1442,7 @@ const fluidStaticEditingScope = function (fluid) {
      */
     fluid.staticEditing.unusedLayers = function (edit, widgets, claims) {
         const byLayer = new Map(widgets.map(widget => [widget.layer, widget]));
-        const roots = [...(edit.site ? edit.site.pageLayers : []), ...claims.flatMap(claim => fluid.staticEditing.layersOf(claim.text, claim.path)),
+        const roots = [...fluid.staticEditing.builtPageLayers(edit, claims), ...claims.flatMap(claim => fluid.staticEditing.layersOf(claim.text, claim.path)),
             ...fluid.staticEditing.layersOf(edit.source ? edit.source.getText() : "", edit.targetPath)];
         const used = new Set();
         const reach = layer => {
@@ -2556,7 +2636,54 @@ const fluidStaticEditingScope = function (fluid) {
             await fluid.staticEditing.closeTab(edit, left);
         }
         await fluid.staticEditing.showHeldPosts(edit);
+        const shown = edit.shadowPath ? edit.newClaims[edit.shadowPath] : null;
+        await fluid.staticEditing.setShadowEditing(edit, shown || null);
     };
+
+    /**
+     * Determine whether the panel edits the post the page renders at its shadow URL - see followShadow
+     * @param {Object} edit - The controller
+     * @return {Boolean} `true` if it does
+     */
+    fluid.staticEditing.editsShadow = edit => !edit.provenance.source && !!edit.shadowPath && edit.targetPath === edit.shadowPath;
+
+    /**
+     * Edit in place the post the page renders at its shadow URL, as a post's own page is edited in place, or cease to -
+     * once the page's provenance names the blocks of such a post, as a list of a section's posts does, since wend 1.4.3.
+     * Its source is given to the components rendering its blocks, which the bridge gives it afresh as the post is
+     * rendered afresh - see setHeldPosts and editShadow in the extension's bridge.js
+     * @param {Object} edit - The controller
+     * @param {Claim|null} claim - The claim on the post to edit, or null to cease editing one in place
+     * @return {Promise} Resolves once the post's blocks are edited in place, or not
+     */
+    fluid.staticEditing.setShadowEditing = async function (edit, claim) {
+        const section = fluid.staticEditing.section(edit);
+        const blocks = section && section.blocks;
+        if (claim && blocks && edit.provenance.renderers) {
+            if (!edit.shadowEditing) {
+                await fluid.staticEditing.ask(edit, {op: "editShadow", blocks: blocks.map(block => ({selector: block.selector, layers: block.layers})),
+                    renderer: edit.provenance.renderers.markdown.global, widgets: edit.provenance.widgets || null});
+                edit.shadowEditing = true;
+            }
+            await fluid.staticEditing.registerClaimLayers(edit, claim);
+            await fluid.staticEditing.ask(edit, {op: "setSource", text: claim.text});
+            await fluid.staticEditing.ask(edit, {op: "setBlockEditing", on: true});
+        } else if (!claim && edit.shadowEditing) {
+            edit.shadowEditing = false;
+            edit.blockEditText = undefined;
+            await fluid.staticEditing.ask(edit, {op: "setBlockEditing", on: false});
+            await fluid.staticEditing.ask(edit, {op: "setSource", text: null});
+        }
+    };
+
+    /**
+     * The site-relative URL at which the source the panel edits is published, or will be - the page's own, or, for a
+     * post edited at its shadow URL, the post's own page - against which the links written into it are made relative
+     * @param {Object} edit - The controller
+     * @return {String} The URL, e.g. "/post/2026-12-01-a-post/"
+     */
+    fluid.staticEditing.sourcePagePath = edit => fluid.staticEditing.editsShadow(edit) && window.wendPages ?
+        window.wendPages.permalinkOf(edit.shadowPath.replace(/^content\//, "")).relPermalink : edit.provenance.page;
 
     /**
      * Leave the page's shadow URL for the list it is a fragment of, as published, without navigating
@@ -3048,7 +3175,7 @@ const fluidStaticEditingScope = function (fluid) {
                 const path = fluid.staticEditing.allocateImagePath(edit, file.name, image.ext);
                 await fluid.staticEditing.addFiles(edit, [{path, content: file.content}]);
                 const alt = (file.name || "").replace(/\.[^.]*$/, "").replace(/[[\]]/g, "");
-                blocks.push("![" + alt + "](" + fluid.sourceView.relativePath(edit.provenance.page, fluid.staticEditing.sitePathOf(edit, path)) + ")");
+                blocks.push("![" + alt + "](" + fluid.sourceView.relativePath(fluid.staticEditing.sourcePagePath(edit), fluid.staticEditing.sitePathOf(edit, path)) + ")");
             } else if (/MIME-Version:[ \t]*1\.0/i.test(text)) {
                 const made = await fluid.staticEditing.ask(edit, {op: "widgetFromPTF", text, source});
                 await fluid.staticEditing.addFiles(edit, made.files);
@@ -3332,6 +3459,7 @@ const fluidStaticEditingScope = function (fluid) {
         if (creating) {
             edit.creating = null;
             if (edit.shadowPath === path) {
+                await fluid.staticEditing.setShadowEditing(edit, null);
                 fluid.staticEditing.leaveShadow(edit);
                 await fluid.staticEditing.showHeldPosts(edit);
             }
@@ -3531,12 +3659,14 @@ const fluidStaticEditingScope = function (fluid) {
             // The block in hand in the page - its lines are shown in the source view, which returns to the page's own
             // source if it shows another, e.g. the footer's
             "fluid-block-edit-focus": event => {
-                if (edit.provenance.source) {
+                // The page's own source, or the post it renders at its shadow URL
+                const path = edit.provenance.source ? edit.provenance.source.path : edit.shadowEditing ? edit.shadowPath : null;
+                if (path) {
                     const range = JSON.parse(event.detail);
-                    if (edit.targetPath === edit.provenance.source.path) {
+                    if (edit.targetPath === path) {
                         edit.source.showBlock(range);
                     } else {
-                        fluid.staticEditing.switchTarget(edit, edit.provenance.source.path).then(() => edit.source.showBlock(range));
+                        fluid.staticEditing.switchTarget(edit, path).then(() => edit.source.showBlock(range));
                     }
                 }
             },

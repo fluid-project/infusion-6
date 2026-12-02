@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // Originally a port of a-scratch/react-originals/image-generator.js, which generated an image from its prompt. Images
 // are now sourced from Pixabay by searching for the prompt, and are shown within the widget together with their credit,
 // since Pixabay's image URLs expire and may not be stored permanently, e.g. in the canvas's own document.

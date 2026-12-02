@@ -19,6 +19,8 @@
  * Rendered statically, e.g. into a page built by wend, the example shows its code alone, as a block of code - the
  * editor, the console and any instance are added once the page is booted in the browser.
  */
+
+"use strict";
 fluid.def("fluid.liveExample", {
     $layers: "fluid.topLevelWidget",
     // {String} The example's code

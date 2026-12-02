@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 fluid.def("fluid.editorRoot", {
     $layers: "fluid.resolveRoot",
     view: {
@@ -92,7 +94,7 @@ fluid.def("fluid.editorRoot", {
             func: async (self, layerRef) => {
                 // TODO: At some point deal with the fact that one editor might handle more than one layer - in the case
                 // it is a multiplexed SFC - do we really want to support that?
-                const holder = await(self.editorHolderForLayer(layerRef.context));
+                const holder = await (self.editorHolderForLayer(layerRef.context));
                 holder.goToRef(layerRef);
             },
             args: ["{self}", "{0}:layerRef"]
@@ -102,8 +104,8 @@ fluid.def("fluid.editorRoot", {
         $method: {
             func: async (self, layerName) => {
                 self.selectedLayerTab = layerName;
-                const holder = await(self.editorHolderForLayer(layerName));
-                const instance = await(fluid.contextRefToPromise("{self}.editor.instance", holder));
+                const holder = await (self.editorHolderForLayer(layerName));
+                const instance = await (fluid.contextRefToPromise("{self}.editor.instance", holder));
                 instance.focus();
             },
             args: ["{self}", "{0}:layerName"]
@@ -195,7 +197,7 @@ fluid.editorRoot.editUpdateListener = function (editorRoot, MutationObserver) {
                 const vNode = fluid.navigatePath(vTree, path);
                 console.log("Found corresponding vNode ", vNode);
                 if (fluid.textDiff(vNode, editRoot)) {
-                    console.log("Text content identical, skipping")
+                    console.log("Text content identical, skipping");
                 } else {
                     const templateLayer = vNode.attrs["fl-template-layer"];
                     const sfcRec = fluid.sfcStore[templateLayer];

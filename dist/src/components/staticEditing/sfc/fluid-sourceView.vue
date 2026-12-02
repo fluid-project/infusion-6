@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // The source view of a page being edited in place - a CodeMirror 6 editor of the source being edited, markdown, an SFC
 // or the site's configuration, in the editing panel beside the page - see fluid-staticEditor.vue. It uses Infusion's
 // one copy of CodeMirror 6, the bundle of fluid-lint, src/lib/fluid-lint/fluid-lint.js, which must be loaded first.

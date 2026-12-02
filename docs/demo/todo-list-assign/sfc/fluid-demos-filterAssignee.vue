@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 fluid.def("fluid.demos.filterAssignee", {
     $layers: "fluid.demos.filter",
     view: {

@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 fluid.def("fluid.edit", {
     $layers: "fluid.component",
     view: {

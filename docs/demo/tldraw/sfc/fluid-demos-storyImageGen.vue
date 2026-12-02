@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 // The illustration panel of the story time widget, which exists only while {storyTime}.allShort is true
 
 fluid.def("fluid.demos.storyImageGen", {

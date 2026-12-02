@@ -5,6 +5,8 @@
 <fluid-import src="fluid-askAnythingEntry.vue"></fluid-import>
 
 <script>
+"use strict";
+
 // The "Ask me anything" panel, through which the user converses with an AI model - ported from the AI chat sidebar of
 // the Aarhus "Stund" prototype. What the conversation is about is its host's: the host supplies an *assistant* (see
 // AIAssistant in fluid-ai.js), which assembles the system prompt and interprets the AI's replies - e.g. Infusion's

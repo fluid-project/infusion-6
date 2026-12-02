@@ -1,4 +1,6 @@
 <script>
+"use strict";
+
 fluid.def("fluid.editor.menu", {
     view: {
         $component: {
@@ -158,7 +160,7 @@ fluid.def("fluid.editor.menu.filterLayers", {
         $method: {
             func: (editorRoot, e) => {
                 // TODO: Follow fish upstream
-                editorRoot.showUserLayersOnly = e.target.checked
+                editorRoot.showUserLayersOnly = e.target.checked;
             },
             args: ["{editorRoot}", "{0}:event"]
         }
