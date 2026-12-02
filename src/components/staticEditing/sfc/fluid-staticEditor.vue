@@ -352,6 +352,22 @@ fluid.def("fluid.staticEditor", {
     display: none;
 }
 
+/* The changes an edit makes to the site's widgets, tagged at the end of its label - see renderLayerChanges */
+.fluid-edit-label-layers {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-left: 8px;
+    vertical-align: top;
+}
+
+.fluid-edit-label-layer {
+    padding: 0 6px;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.25);
+    font-weight: 500;
+}
+
 .fluid-edit-label-uncommitted { background: var(--fluid-edit-uncommitted); }
 .fluid-edit-label-committed { background: var(--fluid-edit-committed); }
 .fluid-edit-label-conflict { background: var(--fluid-edit-conflict); }

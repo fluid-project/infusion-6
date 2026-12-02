@@ -13,7 +13,9 @@
 //     the source completes its layer from the site's widgets
 //  4. Committing, from the button beside the page's label, makes one commit of the post, the widget's layer and the
 //     deletion of the unused widget; the site publishes them, the post rendering the widgets, and the page, reloaded,
-//     restores the counter's count from its markup
+//     restores the counter's count from its markup. The page's label tags the widget layers the edit adds and deletes
+//  5. The counter, its layer's only use, is deleted from the post - its layer may be cleaned up at once, before the site
+//     is rebuilt, its deletion tagged on the page's label, and committed
 // Run with: node extension/test/widget-scenario.js
 
 const fs = require("fs"),
@@ -201,6 +203,9 @@ harness.scenario("Inserting, using, pasting and committing widgets in a post", a
     await sourceSatisfying(post, source => source === beforeTyping);
 
     // 4. Commit, from the button beside the page's label, and find both published
+    const tags = await post.$$eval(".fluid-edit-label .fluid-edit-label-layer", nodes => nodes.map(node => node.textContent));
+    expect(tags.includes(greeterLayer + " added") && tags.includes(unusedLayer + " deleted") && tags.length === 2,
+        "The page's label tags the widget layers its edit adds and deletes: " + JSON.stringify(tags));
     expect(await post.$eval(".fluid-edit-label-row", row => row.querySelector(".fluid-edit-label").textContent.includes("not yet committed") &&
         !row.querySelector(".fluid-edit-label-commit").hidden), "The page's label of its uncommitted edit is accompanied by its Commit button");
     await post.click(".fluid-edit-label-commit");
@@ -222,6 +227,38 @@ harness.scenario("Inserting, using, pasting and committing widgets in a post", a
     await post.waitForFunction(() => document.querySelector("[fluid-id=\"counter-1\"]")?.textContent.includes("Clicked 3 times"), {timeout: 30000});
     expect(true, "The page reloads to the published post, restoring the counter's count from its markup");
     expect((await harness.claims(worker)).length === 0, "The claim is dropped once published");
+
+    // 5. Delete the counter, its layer's only use on the site - its layer may be cleaned up at once, before the site is
+    // rebuilt from the edit, though the published post still holds it
+    await post.waitForSelector(".fluid-edit-cleanup[disabled]", {timeout: 15000});
+    // The page, reloaded, reads its source afresh
+    const republished = await sourceSatisfying(post, source => source.includes("fluid-id=\"counter-1\""));
+    expect(republished.includes("fluid-id=\"counter-1\""), "The post's source, as published, holds the counter");
+    await harness.editSource(post, text => text.replace(/\n*<div fluid-layers="fluid\.demos\.counter"[^\n]*<\/div>\n*/, "\n\n"));
+    const withoutCounter = await sourceSatisfying(post, source => !source.includes("fluid.demos.counter"));
+    expect(withoutCounter.includes(greeterLayer), "The counter is deleted from the post's source, the greeter kept");
+    // As the source settles - its text is replaced whole, through states between
+    const counterUnused = await post.waitForFunction(greeterLayer => {
+        const button = document.querySelector(".fluid-edit-cleanup");
+        const title = button.getAttribute("title") || button.getAttribute("data-fl-title") || "";
+        return !button.disabled && title.includes("fluid.demos.counter") && !title.includes(greeterLayer);
+    }, {timeout: 15000}, greeterLayer).then(() => true, () => false);
+    const counterTitle = await post.$eval(".fluid-edit-cleanup", node => node.getAttribute("title") || node.getAttribute("data-fl-title"));
+    expect(counterUnused && counterTitle.includes("fluid.demos.counter") && !counterTitle.includes(greeterLayer),
+        "Once its last use is deleted, the counter's layer may be cleaned up at once, and the greeter, still used, may not: " + JSON.stringify(counterTitle));
+    dialogs.length = 0;
+    await post.click(".fluid-edit-cleanup");
+    const counterPath = "static/sfc/fluid-demos-counter.vue";
+    const counterTagged = await post.waitForFunction(() => [...document.querySelectorAll(".fluid-edit-label .fluid-edit-label-layer")]
+        .some(node => node.textContent === "fluid.demos.counter deleted"), {timeout: 15000}).then(() => true, () => false);
+    expect(dialogs.length === 1 && dialogs[0].includes("fluid.demos.counter") && counterTagged,
+        "Cleaning up deletes it, and the page's label tags its deletion: " + JSON.stringify(dialogs));
+    await post.click(".fluid-edit-label-commit");
+    await harness.waitForState(post, "committed");
+    expect(mock.commits.length === 2 && mock.commits[1].paths.includes(counterPath),
+        "The deletion of the counter's layer is committed with the post: " + JSON.stringify(mock.commits.map(commit => commit.paths)));
+    await mock.idle();
+    expect(!fs.existsSync(path.join(mock.pagesDir, "sfc/fluid-demos-counter.vue")), "The site is published without the counter's layer, its file removed from what was published before");
     expect(post.errors.length === 0, "No errors in the page: " + post.errors.join("; "));
 }, {
     prepareRepo: repoDir => {

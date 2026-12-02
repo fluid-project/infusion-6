@@ -135,6 +135,24 @@ const pruneStale = function (staticFiles, rendered) {
 };
 
 /**
+ * Remove the static files an earlier build copied into the publish directory which the site no longer holds, e.g. the
+ * SFC of a widget deleted from it, which would otherwise be published for ever - those the earlier build's trace
+ * records, as `static/<path>`, which are not among the static files copied by this build
+ * @param {String[]} staticFiles - The static files copied into the publish directory by this build, by their paths within it
+ * @param {String[]} previous - The static files the earlier build's trace records, as `static/<path>`
+ */
+const pruneStaleStatic = function (staticFiles, previous) {
+    const kept = new Set(staticFiles);
+    previous.map(file => file.replace(/^static\//, "")).filter(file => !kept.has(file)).forEach(file => {
+        const target = path.join(outDir, file);
+        if (target.startsWith(outDir + path.sep) && fs.existsSync(target)) {
+            fs.rmSync(target);
+            report("Removed stale " + file);
+        }
+    });
+};
+
+/**
  * Index the output paths of the site's documents by their URLs, with which they are created - see beautifulWend.document
  * @param {Object} model - The site's model, as loaded by siteModel.load
  * @return {Map<String, String>} The path of each page's and alias's output file relative to the publish directory, e.g.
@@ -279,8 +297,11 @@ const main = async function () {
             staticFiles: trace.staticHashes(),
             outDir
         });
-        fluid.writeFile(path.join(outDir, trace.traceFile), JSON.stringify(built, null, 2) + "\n");
+        const traceFile = path.join(outDir, trace.traceFile);
+        const previousStatic = fs.existsSync(traceFile) ? Object.keys(JSON.parse(fs.readFileSync(traceFile, "utf8")).staticFiles || {}) : [];
+        fluid.writeFile(traceFile, JSON.stringify(built, null, 2) + "\n");
         pruneStale(staticFiles, fluid.outputDocuments.get().map(record => path.join(outDir, outputPathOf(record))));
+        pruneStaleStatic(staticFiles, previousStatic);
     } else if (!complete) {
         report("The build is incomplete - its traces are not written, and nothing is pruned");
     }

@@ -134,6 +134,7 @@ const fluidStaticEditingScope = function (fluid) {
                 const labelNode = rowNode.querySelector(".fluid-edit-label");
                 labelNode.className = "fluid-edit-label fluid-edit-label-" + state;
                 labelNode.textContent = text;
+                fluid.staticEditing.renderLayerChanges(rowNode, state === "published" ? [] : fluid.staticEditing.layerChanges(edit, edit.claim));
                 rowNode.querySelector(".fluid-edit-label-commit").hidden = state !== "uncommitted";
                 rowNode.querySelector(".fluid-edit-label-discard").hidden = state !== "uncommitted" && state !== "conflict";
             } else {
@@ -143,6 +144,57 @@ const fluidStaticEditingScope = function (fluid) {
                 }
             }
         });
+    };
+
+    /**
+     * @typedef {Object} LayerChange
+     * @property {String} layer - The name of the widget's layer
+     * @property {String} change - "added", "modified" or "deleted"
+     */
+
+    /**
+     * The changes a claim holds to the site's widgets - the SFCs among its further files, each added, modified or
+     * deleted with it - so that they may be shown with it, though its text, e.g. a page whose only widget is deleted
+     * together with its layer, may show nothing of them
+     * @param {Object} edit - The controller
+     * @param {Claim|null} claim - The claim
+     * @return {LayerChange[]} The changes, by layer
+     */
+    fluid.staticEditing.layerChanges = function (edit, claim) {
+        const dir = edit.provenance.widgets ? edit.provenance.widgets.dir + "/" : null;
+        const files = claim && claim.files ? claim.files : {};
+        return dir ? Object.entries(files).filter(([path]) => path.startsWith(dir) && path.endsWith(".vue")).map(([path, file]) => ({
+            layer: path.substring(dir.length).replace(/\.vue$/, "").replace(/-/g, "."),
+            change: file.content === null ? "deleted" : file.baseSha ? "modified" : "added"
+        })).sort((a, b) => a.layer.localeCompare(b.layer)) : [];
+    };
+
+    /**
+     * Show a claim's changes to the site's widgets at the end of the label of its blocks, a tag for each - see
+     * layerChanges. The label's text is set afresh before, which removes any shown before
+     * @param {Element} row - The row
+     * @param {LayerChange[]} changes - The changes
+     */
+    fluid.staticEditing.renderLayerChanges = function (row, changes) {
+        let holder = row.querySelector(".fluid-edit-label-layers");
+        if (changes.length > 0) {
+            if (!holder) {
+                holder = document.createElement("span");
+                holder.className = "fluid-edit-label-layers";
+                row.querySelector(".fluid-edit-label").appendChild(holder);
+            }
+            holder.replaceChildren(...changes.map(({layer, change}) => {
+                const tag = document.createElement("span");
+                tag.className = "fluid-edit-label-layer fluid-edit-label-layer-" + change;
+                tag.setAttribute("data-layer", layer);
+                tag.setAttribute("data-change", change);
+                tag.textContent = layer + " " + change;
+                tag.title = "The widget layer " + layer + " is " + change + " with this edit";
+                return tag;
+            }));
+        } else if (holder) {
+            holder.remove();
+        }
     };
 
     /**
@@ -1271,10 +1323,11 @@ const fluidStaticEditingScope = function (fluid) {
                     staticFiles: trace.staticFiles || {},
                     // The site's sources, so that a new post is given a path no other source holds
                     sources: Object.keys(trace.sources || {}),
-                    // The site's widgets, `{path, inherited, uses}` by layer, and the layers its pages hold, for telling
-                    // which are unused - see unusedLayers. A site built before they were traced records neither
+                    // The site's widgets, `{path, inherited, uses}` by layer, and the layers each page held as built,
+                    // with its source, for telling which are unused - see unusedLayers. A site built before they were
+                    // traced records neither
                     widgets: trace.widgets || null,
-                    pageLayers: [...new Set(Object.values(trace.pages).flatMap(record => record.layers || []))]
+                    pageLayers: Object.values(trace.pages).map(record => ({source: record.source || null, layers: record.layers || []}))
                 };
             }
         });
@@ -1362,9 +1415,26 @@ const fluidStaticEditingScope = function (fluid) {
     };
 
     /**
+     * The layers the site's pages hold as built, other than those of a page whose source is held in a claim, committed
+     * or not, or is being edited in the panel - what the claim or the edit holds stands for it instead, since the site
+     * has not been built from it yet. A page with no source of its own, e.g. a list of posts, is not counted - what it
+     * shows of a widget is drawn from the posts it lists, or from the site's templates, which every page shows
+     * @param {Object} edit - The controller
+     * @param {Claim[]} claims - Every claim held on the site's repository
+     * @return {String[]} The layers
+     */
+    fluid.staticEditing.builtPageLayers = function (edit, claims) {
+        const superseded = new Set([...claims.map(claim => claim.path), edit.targetPath].filter(path => path));
+        return (edit.site ? edit.site.pageLayers : []).filter(page => page.source && !superseded.has(page.source))
+            .flatMap(page => page.layers);
+    };
+
+    /**
      * Determine which of the site's widgets are used nowhere - neither on any page the site publishes, nor in any edit
-     * held in this browser, nor by any widget which is used, which may make or build on it - and so may be deleted.
-     * One held by a base of the site is not the site's own to delete, and is never listed
+     * held in this browser, committed or not, nor by any widget which is used, which may make or build on it - and so
+     * may be deleted. A page whose source is edited counts by its edit rather than as it was built, so that a widget
+     * becomes unused as soon as the last of its uses is deleted from it - see builtPageLayers. One held by a base of the
+     * site is not the site's own to delete, and is never listed
      * @param {Object} edit - The controller
      * @param {WidgetLayer[]} widgets - The site's widgets, as by `siteWidgets`
      * @param {Claim[]} claims - Every claim held on the site's repository
@@ -1372,7 +1442,7 @@ const fluidStaticEditingScope = function (fluid) {
      */
     fluid.staticEditing.unusedLayers = function (edit, widgets, claims) {
         const byLayer = new Map(widgets.map(widget => [widget.layer, widget]));
-        const roots = [...(edit.site ? edit.site.pageLayers : []), ...claims.flatMap(claim => fluid.staticEditing.layersOf(claim.text, claim.path)),
+        const roots = [...fluid.staticEditing.builtPageLayers(edit, claims), ...claims.flatMap(claim => fluid.staticEditing.layersOf(claim.text, claim.path)),
             ...fluid.staticEditing.layersOf(edit.source ? edit.source.getText() : "", edit.targetPath)];
         const used = new Set();
         const reach = layer => {
