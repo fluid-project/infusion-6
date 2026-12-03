@@ -17,9 +17,24 @@
                 $layers: "fluid.tests.rt.app",
                 recordsUrl: "data/records.json"
             });
+            // Renders the text of the interior of the element booting it, as written - which hydration replaces with
+            // its rendering, and records in its hydration record
+            fluid.def("fluid.tests.rt.interior", {
+                $layers: "fluid.component",
+                code: "{self}.interiorText",
+                view: {
+                    $component: {
+                        $layers: "fluid.templateViewComponent",
+                        template: `<pre class="rt-interior"><b>Code: </b><code class="rt-interior-code">@{code}</code></pre>`
+                    }
+                }
+            });
         </script>
     </head>
     <body>
         <div fluid-layers="fluid.tests.rt.page"></div>
+        <pre fluid-layers="fluid.tests.rt.interior">
+const a = 1 &lt; 2;
+</pre>
     </body>
 </html>

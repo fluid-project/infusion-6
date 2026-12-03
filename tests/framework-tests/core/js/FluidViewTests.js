@@ -2910,6 +2910,68 @@ QUnit.test("An element booting itself is configured by its dataset and potentia 
     container.innerHTML = "";
 });
 
+// A component taking its code as the interior of the element booting it
+fluid.def("fluid.tests.interiorIsland", {
+    $layers: "fluid.component",
+    code: "{self}.interiorText",
+    view: {
+        $component: {
+            $layers: "fluid.templateViewComponent",
+            template: `<pre class="interior-island"><code class="code">@{code}</code></pre>`
+        }
+    }
+});
+
+fluid.def("fluid.tests.interiorContent", {
+    $layers: "fluid.component",
+    html: `<p>Before</p><pre fluid-layers="fluid.tests.interiorIsland" fluid-id="sample">
+const a = 1 &lt; 2;
+<!-- not code -->
+console.log(a);
+</pre>`,
+    view: {
+        $component: {
+            $layers: "fluid.templateViewComponent",
+            verbatim: true,
+            template: "{$parent}.html"
+        }
+    }
+});
+
+QUnit.test("An island is given the text of its interior as written", function (assert) {
+    const container = qs(".container");
+    const that = fluid.tests.interiorContent({container});
+    fluid.cell.stabilize();
+    const island = that[fluid.metadataSymbol].childComponents.sample;
+    assert.equal(island.that.interiorText, "const a = 1 < 2;\n\nconsole.log(a);",
+        "The interior's text, its entities decoded, less comments and its opening and closing newlines");
+    assert.equal(qs(".code", container).textContent, island.that.interiorText, "Rendered by the island in place of its interior");
+    that.html = `<pre fluid-layers="fluid.tests.interiorIsland" fluid-id="sample">Edited</pre>`;
+    fluid.cell.stabilize();
+    assert.equal(qs(".code", container).textContent, "Edited", "An edited interior is given afresh");
+    that.destroy();
+});
+
+QUnit.test("An element booting itself is given the text of its interior, as written or as recorded by hydration", async function (assert) {
+    const container = qs(".container");
+    const hydrated = JSON.stringify({attrs: {"fluid-layers": "fluid.tests.interiorIsland"}, html: "\nWritten &amp; recorded\n"});
+    container.innerHTML = `<pre class="fresh" fluid-layers="fluid.tests.interiorIsland">\nWritten here\n</pre>` +
+        `<pre class="hydrated" fluid-layers="fluid.tests.interiorIsland" data-fluid-hydrated='${hydrated.replace(/&/g, "&amp;")}'>` +
+        `<code class="code">As rendered</code></pre>`;
+    const fresh = qs(".fresh", container), rehydrated = qs(".hydrated", container);
+    // The document's self-boot effect observes the document for such elements, and reports asynchronously
+    const deadline = Date.now() + 2000;
+    while (!(fluid.viewContainerRegistry.get(fresh) && fluid.viewContainerRegistry.get(rehydrated)) && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    fluid.cell.stabilize();
+    assert.equal(fluid.viewContainerRegistry.get(fresh)?.that.interiorText, "Written here", "An element as written gives its interior");
+    assert.equal(fluid.viewContainerRegistry.get(rehydrated)?.that.interiorText, "Written & recorded",
+        "An element rendered by hydration gives its interior as its hydration record holds it, not as rendered");
+    [fresh, rehydrated].forEach(element => fluid.viewContainerRegistry.get(element)?.that.destroy());
+    container.innerHTML = "";
+});
+
 QUnit.test("A page whose own component tree renders it boots none of its elements alone", async function (assert) {
     const html = document.documentElement;
     const container = qs(".container");
