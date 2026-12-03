@@ -77,6 +77,12 @@ fluid.def("beautifulWend.site", {
             $layers: "beautifulWend.feature.selfHosted"
         }
     },
+    giscus: {
+        $component: {
+            $if: "{site}.config.params.giscus",
+            $layers: "beautifulWend.feature.giscus"
+        }
+    },
     staticman: {
         $component: {
             $if: "{site}.config.params.staticman",

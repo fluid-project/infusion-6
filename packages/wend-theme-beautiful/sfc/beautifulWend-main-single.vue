@@ -89,8 +89,7 @@ beautifulWend.main.single.showComments = function (pageParams, siteParams) {
 };
 </script>
 
-<!-- The comments slot is a <script>, since the giscus template's root is its loader script, which is elided onto the
-     slot whose tag wins -->
+<!-- The comments slot is a <div>, as the root of the giscus template is, which shows the discussion in a frame of its own -->
 <template>
     <div role="main">
         <div class="row">
@@ -102,7 +101,7 @@ beautifulWend.main.single.showComments = function (pageParams, siteParams) {
                     <div @id="related" @if="beautifulWend.main.single.showRelated({site}.relatedIndex, {document}.page, {site}.config.params)"></div>
                 </article>
                 <ul @id="pager" class="pager blog-pager"></ul>
-                <script @id="comments" @if="beautifulWend.main.single.showComments({document}.page.params, {site}.config.params)"></script>
+                <div @id="comments" @if="beautifulWend.main.single.showComments({document}.page.params, {site}.config.params)"></div>
             </div>
         </div>
     </div>

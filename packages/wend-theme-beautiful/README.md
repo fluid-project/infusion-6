@@ -20,6 +20,7 @@ Beautiful Hugo, or a switch in the `features` of `wend.json`, where Beautiful Hu
 | Adaptation | Switched on by | Adds |
 |---|---|---|
 | `piwik` | `params.piwik` - `{"server", "id"}` | The Piwik/Matomo tracker |
+| `giscus` | `params.giscus` | The script showing giscus comments - see `commentsLayer` |
 | `staticman` | `params.staticman` | Staticman comments |
 | `disclaimer` | `params.disclaimerText` | A disclaimer in the footer |
 | `multilingual` | more than one of `languages` | The language menu and links to translations |
