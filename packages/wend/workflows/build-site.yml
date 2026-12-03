@@ -1,13 +1,18 @@
-# Builds the site into docs/, from which GitHub Pages publishes it, whenever its sources change - see README.md. An edit
-# committed by the "Edit in Infusion" browser extension is a commit to content/ or wend/, so this is the step whose
-# completion the extension waits on: it recognises its edit as published once docs/fluid-trace.json records the hash of
-# the edited file. Only docs/ is committed, and this workflow is not triggered by changes to docs/, so its own commits
-# do not set it off again.
+# Builds the site, and deploys it to GitHub Pages, whenever its sources change - see README.md. The repository's Pages
+# source must be "GitHub Actions". An edit committed by the "Edit in Infusion" browser extension is a commit to content/
+# or wend/, so this is the step whose completion the extension waits on: it recognises its edit as published once the
+# site's fluid-trace.json records the hash of the edited file.
+# The built site is never committed to the branch holding the sources, which would give that branch two writers - its
+# authors, and this workflow - and conflicts in generated files whenever both had written since they last met. This
+# workflow keeps it instead on a branch of its own, gh-pages, of which it is the only writer, and builds each time
+# against what it built before, so that only what a change invalidates is rebuilt. Nobody need check gh-pages out. Its
+# first run, with no gh-pages yet, starts from docs/ if the source branch still holds a site built by an earlier
+# workflow, and otherwise builds from nothing.
 # A site may be an overlay of other sites, its bases - see `bases` in wend.site.json, and js/site.js of the wend package.
 # Each base held as a git repository is built at the commit wend.bases.lock.json records. A commit of that file - e.g.
-# by the extension, when it finds a base has moved on, or by this workflow's scheduled run, which checks each base's
-# branch - rebuilds the site from the commits it names. The lock file is committed with docs/, and is among the paths
-# setting this workflow off, but a run commits it only together with the build it caused, so never sets itself off again.
+# by the extension, when it finds a base has moved on - rebuilds the site from the commits it names. This workflow's
+# scheduled run checks each base's branch, and if any has moved on, builds, and commits the lock file to the source
+# branch. A push made with the workflow's own token sets off no workflow, so that commit never sets this off again.
 name: Build site
 
 on:
@@ -31,10 +36,14 @@ on:
     - cron: "17,47 * * * *"
 
 permissions:
+  # To push gh-pages, and the lock file
   contents: write
+  # To deploy to Pages
+  pages: write
+  id-token: write
 
-# One run at a time, so that two never commit at once. A run queued behind another builds the branch's latest commit,
-# so edits pushed while a build runs are published by the next
+# One run at a time, so that two never write gh-pages at once. A run queued behind another builds the branch's latest
+# commit, so edits pushed while a build runs are published by the next
 concurrency:
   group: build-site
   cancel-in-progress: false
@@ -42,67 +51,123 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      built: ${{ steps.bases.outputs.build }}
     steps:
+      # Where the site is built: a worktree of gh-pages. The runner context, which names the runner's temporary
+      # directory, is not available to a job's env, so it is set from the shell, for all the steps after
+      - name: Name the site's directory
+        run: echo "SITE_DIR=$RUNNER_TEMP/site" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.ref_name }}
+      # A scheduled run goes on only if the site has bases held as git repositories. Nothing goes on for a repository
+      # just generated from a template, whose wend.site.json names no editing until the extension commits the files
+      # particular to the new site
+      - name: Check what to do
+        id: check
+        run: |
+          if ! grep -q '"editing"' wend.site.json; then
+            echo "wend.site.json names no editing - the site is not yet set up"
+          elif [ "${{ github.event_name }}" = "schedule" ] && [ ! -f wend.bases.lock.json ]; then
+            echo "The site has no bases held as git repositories - nothing to check"
+          else
+            echo "proceed=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-node@v4
+        if: steps.check.outputs.proceed
         with:
           node-version: 22
           cache: npm
-      # A scheduled run goes on only if the site has bases held as git repositories
-      - name: Check for bases
-        id: bases
-        run: |
-          if [ "${{ github.event_name }}" != "schedule" ] || [ -f wend.bases.lock.json ]; then
-            echo "proceed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "The site has no bases held as git repositories - nothing to check"
-          fi
       # Infusion 6 is installed from npm - a moduleOverrides.json5 naming a checkout is never committed
       - name: Install
-        if: steps.bases.outputs.proceed
+        if: steps.check.outputs.proceed
         run: npm ci
-      # Build, and commit the published site if it changed. Should anything have been pushed since the checkout, the
-      # push is refused - docs/ is generated, so rather than merge or rebase it, which conflicts whenever both sides
-      # rebuilt it, e.g. a docs/ built and committed by hand, the job resets to what was pushed and builds that afresh
-      # A scheduled run first moves each base on to the head of its branch, and builds only if one has moved
-      - name: Build and publish
-        if: steps.bases.outputs.proceed
+      # A scheduled run moves each base on to the head of its branch, and builds only if one has moved
+      - name: Fetch bases
+        id: bases
+        if: steps.check.outputs.proceed
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            if [ "$(npx wend-fetch-bases --update | tail -1)" = "unchanged" ]; then
+              echo "No base has moved on"
+            else
+              echo "build=true" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            if grep -q '"bases"' wend.site.json; then
+              npx wend-fetch-bases
+            fi
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check out the site as last built
+        if: steps.bases.outputs.build
+        run: |
+          if git ls-remote --exit-code --heads origin gh-pages > /dev/null; then
+            git fetch --depth=1 origin gh-pages
+            git worktree add -B gh-pages "$SITE_DIR" FETCH_HEAD
+          else
+            git worktree add --orphan -b gh-pages "$SITE_DIR"
+            if [ -d docs ]; then
+              echo "Starting from the site built into docs/ by an earlier workflow"
+              cp -a docs/. "$SITE_DIR"/
+            fi
+          fi
+      - name: Build
+        if: steps.bases.outputs.build
+        run: npm run build -- -o "$SITE_DIR"
+      - name: Commit the site to gh-pages
+        if: steps.bases.outputs.build
+        run: |
+          source=$(git rev-parse --short HEAD)
+          cd "$SITE_DIR"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "The built site is unchanged"
+          else
+            git commit -q -m "Build site for $source"
+            git push origin gh-pages
+          fi
+      # The lock file is the one file this workflow writes to the source branch, when a base has moved on. Should
+      # anything have been pushed meanwhile, the lock file is committed on top of it - that push set off a run of its own,
+      # queued behind this one, which builds it
+      - name: Commit the lock file
+        if: steps.bases.outputs.build && github.event_name == 'schedule'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          for attempt in 1 2 3; do
-            source=$(git rev-parse --short HEAD)
-            if [ "${{ github.event_name }}" = "schedule" ]; then
-              if [ "$(npx wend-fetch-bases --update | tail -1)" = "unchanged" ]; then
-                echo "No base has moved on"
+          if ! git diff --quiet -- wend.bases.lock.json || [ -z "$(git ls-files wend.bases.lock.json)" ]; then
+            cp wend.bases.lock.json "$RUNNER_TEMP/wend.bases.lock.json"
+            for attempt in 1 2 3; do
+              cp "$RUNNER_TEMP/wend.bases.lock.json" wend.bases.lock.json
+              git add wend.bases.lock.json
+              git commit -q -m "Move bases on to the heads of their branches"
+              if git push origin "HEAD:$GITHUB_REF_NAME"; then
                 exit 0
               fi
-            elif grep -q '"bases"' wend.site.json; then
-              npx wend-fetch-bases
-            fi
-            npm run build
-            git add docs
-            if [ -f wend.bases.lock.json ]; then
-              git add wend.bases.lock.json
-            fi
-            if git diff --cached --quiet; then
-              echo "The published site is unchanged"
-              exit 0
-            fi
-            git commit -m "Build site for $source"
-            if git push; then
-              exit 0
-            fi
-            echo "The branch moved during the build - rebuilding from its latest commit"
-            before=$(git rev-parse HEAD~1)
-            git fetch origin "$GITHUB_REF_NAME"
-            git reset --hard "origin/$GITHUB_REF_NAME"
-            # The packages are installed afresh only if what was pushed changed them
-            if ! git diff --quiet "$before" HEAD -- package.json package-lock.json; then
-              npm ci
-            fi
-          done
-          echo "The branch kept moving - giving up after 3 builds"
-          exit 1
+              git fetch -q --depth=1 origin "$GITHUB_REF_NAME"
+              git reset -q --hard FETCH_HEAD
+            done
+            echo "The branch kept moving - giving up after 3 attempts"
+            exit 1
+          fi
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.bases.outputs.build
+        with:
+          path: ${{ env.SITE_DIR }}
+
+  # A job of its own, so that a run which built nothing, e.g. a scheduled one finding no base moved on, records no
+  # deployment
+  deploy:
+    needs: build
+    if: needs.build.outputs.built
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deploy
+        uses: actions/deploy-pages@v4
