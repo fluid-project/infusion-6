@@ -101,6 +101,11 @@ const roundTrip = async function (pageName) {
     expect(injected.length > 0 && misplaced.length === 0, "Every injected script follows the bootstrap of Infusion - found " +
         misplaced.map(node => node.id).join(", "));
 
+    if (pageName === "index.html") {
+        const code = document.querySelector(".rt-interior-code")?.textContent;
+        expect(code === "const a = 1 < 2;", "Element booting itself rendered from the text of its interior as written - found " + JSON.stringify(code));
+    }
+
     // The hydrated page shows its static markup before booting
     expect(result.hydrated.initial.items.join() === spec.items.join() && result.hydrated.initial.sourceClass === spec.sourceClass,
         "Hydrated page shows its rendering as soon as it is parsed - found " + JSON.stringify(result.hydrated.initial));

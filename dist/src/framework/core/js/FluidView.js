@@ -3208,6 +3208,40 @@ const fluidViewScope = function (fluid) {
     };
 
     /**
+     * The text of the interior of an element as its markup was written, e.g. the code of a sample written as
+     *     <pre fluid-layers="my.codeBox">const a = 1;</pre>
+     * The text of its descendants in order, less comments, without a newline beginning or ending it, which an author
+     * writes to put the text on lines of its own. Given to the component an island or an element booting itself boots,
+     * as its member `interiorText` - an argument written as the element's content, as its potentia is written as an
+     * attribute. Markup within the interior is reduced to its text - see fluid.potentiaAttribute
+     * @param {VNode[]} children - The children of the element as written
+     * @return {String} The text of its interior, "" if it has none
+     */
+    fluid.interiorText = function (children) {
+        const textOf = vnode => vnode.isComment ? "" : vnode.text !== undefined ? (fluid.isSignal(vnode.text) ? "" : vnode.text) :
+            (vnode.children || []).map(textOf).join("");
+        return (children || []).map(textOf).join("").replace(/^\r?\n/, "").replace(/\r?\n[ \t]*$/, "");
+    };
+
+    /**
+     * The interior of an element booting itself, as its markup was written - see fluid.interiorText. An element
+     * rendered by a static build, e.g. by Infusion's hydrate.js, holds what was rendered into it rather than what was
+     * written, which its hydration record, `data-fluid-hydrated`, keeps - see fluid.recordSourceDocument
+     * @param {Element} element - The element
+     * @return {String} The text of its interior
+     */
+    fluid.elementInteriorText = function (element) {
+        const record = element.getAttribute("data-fluid-hydrated");
+        let children;
+        if (record && record.startsWith("{")) {
+            children = fluid.parseHTMLToTree(JSON.parse(record).html, {fragment: true, skipWhitespace: false}).children;
+        } else {
+            children = [...element.childNodes].map(fluid.domToVDom).filter(child => child);
+        }
+        return fluid.interiorText(children);
+    };
+
+    /**
      * Find the live values an element's potentia attribute holds - see fluid.potentiaAttribute
      * @param {Object<String, String>} attrs - The element's attributes
      * @return {Object<String, Object>|null} The values to be written, by the path of the component holding them as PTF
@@ -3481,6 +3515,7 @@ const fluidViewScope = function (fluid) {
             vnode.isIsland = true;
             // What the element configures the island with beyond its layers - see fluid.potentiaAttribute
             const potentia = fluid.attrsToPotentia(vnode.attrs);
+            const interiorText = fluid.interiorText(parentTemplate.children);
             const live = fluid.attrsToLive(vnode.attrs);
             // Live values are written only into an island made afresh - one which outlives its markup's re-rendering
             // keeps what has been written into it since
@@ -3488,6 +3523,7 @@ const fluidViewScope = function (fluid) {
             fluid.pushPotentia(selfShadow, memberName, [{
                 mergeRecordType: "template",
                 layer: {
+                    interiorText,
                     ...potentia,
                     $layers: ["fluid.component", ...layers],
                     view: {
@@ -4664,6 +4700,7 @@ const fluidViewScope = function (fluid) {
                     const [firstLayer, ...restLayers] = layers;
                     const potentia = fluid.attrsToPotentia(fluid.elementAttrs(element));
                     const instance = fluid.initFreeComponent(firstLayer, {
+                        interiorText: fluid.elementInteriorText(element),
                         ...potentia,
                         $layers: restLayers,
                         view: {
