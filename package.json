@@ -56,6 +56,7 @@
         "lint": "eslint --format ./packages/fluid-lint/eslint-summary-formatter.cjs src/framework src/components tests demo packages extension scripts bin *.js .puppeteerrc.cjs",
         "test": "node tests/test-core/qunit/js/fqunit-cli.js",
         "release": "node scripts/publishOutdated.js",
+        "update-peers": "node scripts/updatePeers.js",
         "//npm-release": "Releases as before, to the npm registry, held in reserve for special cases - everyday releases attach their tarballs to GitHub releases instead, see scripts/publishOutdated.js",
         "npm-release": "node scripts/publishOutdated.js --npm",
         "npm-release:dry-run": "node scripts/publishOutdated.js --npm --dry-run",
