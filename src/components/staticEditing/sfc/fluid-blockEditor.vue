@@ -857,7 +857,7 @@ fluid.blockEditor.copyIsland = function (record, island) {
     if (that) {
         const attrs = fluid.elementAttrs(island);
         togo = {
-            ptf: fluid.ptf.encode(fluid.ptf.islandToParts(that, attrs)),
+            ptf: fluid.ptf.encodeForTransport(fluid.ptf.islandToParts(that, attrs)),
             markup: fluid.ptf.islandMarkup({layers: attrs["fluid-layers"].split(/\s+/).filter(layer => layer),
                 potentia: fluid.ptf.islandPotentia(that, attrs)})
         };

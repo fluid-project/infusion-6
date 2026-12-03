@@ -61,6 +61,76 @@ QUnit.test("Encode and decode round trip", function (assert) {
     assert.deepEqual(crlf.map(part => part.body), parts.map(part => part.body), "CRLF document decoded to same bodies");
 });
 
+// Text which a transport treating it as plain-text mail would damage - long lines, lines beginning with spaces, ">",
+// "." or "From ", trailing whitespace, "=", characters beyond ASCII, and a long string within JSON
+fluid.tests.ptf.awkwardText = "// A comment long enough that a transport wrapping lines at seventy-six characters would break it in two\n" +
+    "fluid.def(\"fluid.tests.awkward\", {\n" +
+    "    note: \"Grüße = greetings, naïve 😀\", \t\n" +
+    "> quoted\n.dot\nFrom here\n\ttabbed  \n" +
+    "    tags: \"air force, cargo plane, aircraft, airplane, army, engine, flight, fly, military, navy, technology\"\n" +
+    "    " + "x".repeat(200) + "\n" +
+    "});\n";
+
+/**
+ * Damage text as the transport of a PTF document pasted into a message did - as plain-text mail is written in
+ * format=flowed (RFC 3676), but with the trailing spaces marking its soft line breaks lost: each line longer than 76
+ * characters wrapped at its last space within them, each line beginning with a space, ">" or "From " stuffed with a
+ * space, trailing whitespace stripped, and lines ended with CRLF
+ * @param {String} text - The text
+ * @return {String} The text, damaged
+ */
+fluid.tests.ptf.mangle = function (text) {
+    const wrapped = text.split("\n").flatMap(line => {
+        const lines = [];
+        let rest = line;
+        while (rest.length > 76 && rest.lastIndexOf(" ", 76) > 0) {
+            const at = rest.lastIndexOf(" ", 76);
+            lines.push(rest.substring(0, at));
+            rest = rest.substring(at + 1);
+        }
+        lines.push(rest);
+        return lines;
+    });
+    return wrapped.map(line => /^( |>|From )/.test(line) ? " " + line : line).map(line => line.replace(/[ \t]+$/, "")).join("\r\n");
+};
+
+QUnit.test("Quoted-printable round trip", function (assert) {
+    const text = fluid.tests.ptf.awkwardText;
+    const encoded = fluid.ptf.encodeQuotedPrintable(text);
+    assert.equal(fluid.ptf.decodeQuotedPrintable(encoded), text, "Text decoded as it was");
+    const lines = encoded.split("\n");
+    assert.ok(lines.every(line => line.length <= fluid.ptf.transportLineWidth), "No line is longer than " + fluid.ptf.transportLineWidth);
+    assert.ok(lines.every(line => !/^( |\t|>|\.|From )/.test(line) && !/[ \t]$/.test(line)),
+        "No line begins with anything a transport might stuff, nor ends with whitespace");
+    assert.ok(/^[\x20-\x7e]*$/.test(encoded.replace(/\n/g, "")), "Only printable ASCII is written");
+    assert.equal(fluid.ptf.decodeQuotedPrintable(encoded.split("\n").map(line => line + "  ").join("\n")), text,
+        "Whitespace a transport added at the ends of lines is disregarded");
+});
+
+QUnit.test("A document encoded for transport survives a transport which treats it as plain-text mail", function (assert) {
+    const parts = [{
+        // A layer whose name is long enough that its Content-Disposition header must be folded
+        kind: "layer", contentType: "text/javascript", filename: "fluid.tests.anAwkwardLayerWithALongishName", body: fluid.tests.ptf.awkwardText
+    }, {
+        kind: "component", filename: "shape:8Z7UPKFiVHcYx4fqFC5-E", parts: [{
+            kind: "live", contentType: "application/json", filename: "/",
+            body: JSON.stringify({tags: "air force, cargo plane, aircraft, airplane, army, engine, flight, fly, military, navy"}, null, 4)
+        }]
+    }];
+    const preamble = "This is a Potentia Transmission Format (PTF) document holding tldraw shapes together with the layers and potentia of the Infusion components they host.";
+    const text = fluid.ptf.encodeForTransport(parts, preamble);
+    assert.ok(text.includes(";\n filename=\"fluid.tests.anAwkwardLayerWithALongishName\""), "A long header is folded");
+    assert.ok(text.split("\n").every(line => line.length <= fluid.ptf.transportLineWidth), "No line of the document is longer than " + fluid.ptf.transportLineWidth);
+    const plain = parts => parts.map(({kind, contentType, filename, body, parts}) => parts ? {kind, filename, parts: plain(parts)} : {kind, contentType, filename, body});
+    const decoded = fluid.ptf.decode(fluid.tests.ptf.mangle(text));
+    assert.deepEqual(plain(decoded.map(part => part.parts ? {...part, contentType: undefined} : part)), plain(parts),
+        "Every part decoded as it was, after the document was wrapped, stuffed, stripped and given CRLF line endings");
+    assert.deepEqual(JSON.parse(decoded[1].parts[0].body), JSON.parse(parts[1].parts[0].body), "The JSON part parses");
+
+    const unprotected = fluid.ptf.decode(fluid.tests.ptf.mangle(fluid.ptf.encode(parts, preamble)));
+    assert.notEqual(unprotected[0].body, parts[0].body, "Whereas a document encoded plainly is damaged by the same transport");
+});
+
 QUnit.test("Nested multipart round trip", function (assert) {
     const inner = [{kind: "potentia", contentType: "application/json", filename: "/", body: "{}"}];
     const text = fluid.ptf.encode([

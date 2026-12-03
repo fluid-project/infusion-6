@@ -239,7 +239,7 @@ export const contentToParts = function (content, partsFor = componentPartsFor) {
  * @return {String} The text of the PTF document
  */
 export const contentToPTF = function (content) {
-    return fluid.ptf.encode(contentToParts(content), ptfPreamble);
+    return fluid.ptf.encodeForTransport(contentToParts(content), ptfPreamble);
 };
 
 /**

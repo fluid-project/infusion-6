@@ -49,7 +49,7 @@ fluid.tldraw.dragOutTarget = function (event) {
 fluid.tldraw.dragOutPTF = function (content) {
     const parts = contentToParts(content).map(part => part.kind === "component" && part.parts ?
         {...part, parts: fluid.tldraw.writeShapeConfig(part.parts, null, null)} : part);
-    return fluid.ptf.encode(parts, ptfPreamble);
+    return fluid.ptf.encodeForTransport(parts, ptfPreamble);
 };
 
 /**
