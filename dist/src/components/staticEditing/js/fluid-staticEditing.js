@@ -1395,7 +1395,8 @@ const fluidStaticEditingScope = function (fluid) {
                 files[path] = {file, claim};
             }
         }));
-        const widgets = new Map(Object.entries(published).map(([layer, record]) => [layer, {layer, path: record.path, held: false, inherited: !!record.inherited, uses: record.uses || []}]));
+        const widgets = new Map(Object.entries(published).map(([layer, record]) => [layer, {layer, path: record.path, held: false,
+            inherited: !!record.inherited, uses: record.uses || [], topLevel: record.topLevel}]));
         Object.entries(files).forEach(([path, {file, claim}]) => {
             const layer = path.substring(dir.length).replace(/\.vue$/, "").replace(/-/g, ".");
             if (file.content === null) {
@@ -1457,6 +1458,46 @@ const fluidStaticEditingScope = function (fluid) {
     };
 
     /**
+     * The layers a widget's SFC names as those of its own layer, from its text - those of the `$layers` of the
+     * definition of the layer it is named for
+     * @param {String} text - The SFC's text
+     * @param {String} layer - Its layer
+     * @return {String[]} The layers its definition names, or an empty array if none is found
+     */
+    fluid.staticEditing.declaredLayers = function (text, layer) {
+        const start = text.indexOf("fluid.def(\"" + layer + "\"");
+        const def = start === -1 ? "" : text.substring(start);
+        const match = /\$layers\s*:\s*(\[[^\]]*\]|"[^"]*")/.exec(def);
+        return match ? [...match[1].matchAll(/"([^"]+)"/g)].map(found => found[1]) : [];
+    };
+
+    /**
+     * Whether a widget of the site may be inserted into content as a widget of its own - whether its layer reaches
+     * fluid.topLevelWidget, rather than being one from which such widgets are made, e.g. one of their data. A published
+     * widget is known to be by the site's trace. One held in this browser is judged by the layers it names - by the
+     * layers Infusion knows, if it has loaded it, and else by its text, through the layers of the site's other widgets.
+     * A published widget of a site built before its trace recorded this is offered, as before
+     * @param {WidgetLayer} widget - The widget, as by `siteWidgets`
+     * @param {Map<String, WidgetLayer>} byLayer - The site's widgets, by layer
+     * @param {Set<String>} [visiting] - The layers whose judgement is under way, against a cycle of layers
+     * @return {Boolean} `true` if it may be inserted
+     */
+    fluid.staticEditing.isTopLevelWidget = function (widget, byLayer, visiting = new Set()) {
+        let togo;
+        const ancestors = fluid.ptf && fluid.ptf.layerAncestors ? fluid.ptf.layerAncestors(widget.layer) : null;
+        if (ancestors && ancestors.size > 0) {
+            togo = ancestors.has("fluid.topLevelWidget");
+        } else if (widget.text !== undefined) {
+            visiting.add(widget.layer);
+            togo = fluid.staticEditing.declaredLayers(widget.text, widget.layer).some(layer => layer === "fluid.topLevelWidget" ||
+                byLayer.has(layer) && !visiting.has(layer) && fluid.staticEditing.isTopLevelWidget(byLayer.get(layer), byLayer, visiting));
+        } else {
+            togo = widget.topLevel !== false;
+        }
+        return togo;
+    };
+
+    /**
      * Bring the panel's list of widget layers up to date - those of the site's widgets which are top-level, and so may
      * be inserted, whether published or held in this browser
      * @param {Object} edit - The controller
@@ -1466,10 +1507,8 @@ const fluidStaticEditingScope = function (fluid) {
         await fluid.staticEditing.learnSite(edit);
         const claims = await fluid.staticEditing.send(edit, {type: "claim-list", repo: edit.provenance.repo, prefix: ""}).catch(() => []);
         const widgets = fluid.staticEditing.siteWidgets(edit, claims || []);
-        const topLevel = widgets.filter(widget => {
-            const ancestors = fluid.ptf && fluid.ptf.layerAncestors ? fluid.ptf.layerAncestors(widget.layer) : null;
-            return !ancestors || ancestors.size === 0 || ancestors.has("fluid.topLevelWidget");
-        });
+        const byLayer = new Map(widgets.map(widget => [widget.layer, widget]));
+        const topLevel = widgets.filter(widget => fluid.staticEditing.isTopLevelWidget(widget, byLayer));
         edit.widgets = widgets;
         edit.widgetClaims = claims || [];
         edit.state.commitDisabled = !fluid.staticEditing.commitCandidate(edit);

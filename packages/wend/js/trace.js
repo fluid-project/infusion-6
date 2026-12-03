@@ -492,7 +492,7 @@ wend.trace.make = function ({model, sources, template, infusionVersion, commit, 
         staticFiles: staticFiles || {},
         // The SFCs of the site's widgets, by their layers, each with the layers of the other widgets it names, which it
         // may make or build on, so that one which is used keeps them in use
-        widgets: wend.trace.widgetUses(),
+        widgets: wend.trace.widgetUses(fluid),
         // The site's bases held as git repositories, each with the commit it is built at - by which an editing client
         // tells when a base has moved on since, and offers to rebuild the site from it - see fetchBases.js
         bases: wendSite.gitBases()
@@ -678,11 +678,15 @@ wend.trace.layersOf = function (html) {
 };
 
 /**
- * Record, for each of the site's widgets, its SFC's path and the layers of the site's other widgets which it names
- * @return {Object<String, Object>} `{path, inherited, uses}` for each widget's layer - `path` in the repository,
- * `inherited` if a base of the site holds it rather than the site, and `uses` the layers it names
+ * Record, for each of the site's widgets, its SFC's path, the layers of the site's other widgets which it names, and
+ * whether it may be inserted into content as a widget of its own
+ * @param {Object} fluid - Infusion, which has loaded the site's widgets
+ * @return {Object<String, Object>} `{path, inherited, uses, topLevel}` for each widget's layer - `path` in the
+ * repository, `inherited` if a base of the site holds it rather than the site, `uses` the layers it names, and
+ * `topLevel` if its layer reaches fluid.topLevelWidget, so that an editing client offers it for insertion, rather than
+ * a layer from which such widgets are made, e.g. one of their data or their rendering
  */
-wend.trace.widgetUses = function () {
+wend.trace.widgetUses = function (fluid) {
     const widgets = wend.trace.widgetFiles();
     const layers = widgets.map(widget => widget.layer);
     return Object.fromEntries(widgets.map(widget => {
@@ -692,7 +696,8 @@ wend.trace.widgetUses = function () {
             path: file,
             // A widget a base of the site holds is not the site's own to delete
             inherited: !!wendSite.inheritedFrom(file),
-            uses: layers.filter(layer => layer !== widget.layer && text.includes("\"" + layer + "\""))
+            uses: layers.filter(layer => layer !== widget.layer && text.includes("\"" + layer + "\"")),
+            topLevel: fluid.ptf.layerAncestors(widget.layer).has("fluid.topLevelWidget")
         }];
     }));
 };

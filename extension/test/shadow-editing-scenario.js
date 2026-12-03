@@ -91,7 +91,23 @@ harness.scenario("Editing a post written at its shadow URL, in place and in its 
     const begun = await list.waitForFunction(selector => document.activeElement?.matches(selector), {timeout: 15000},
         body + " p[data-fluid-block=\"editable\"]").then(() => true, () => false);
     expect(begun, "A click on it begins a paragraph, focused");
-    await list.keyboard.type("Begun here.");
+    // Typed in two bursts, the first committed live in the pause between them - after which the caret must be where
+    // the typing left it, so that the second burst follows the first
+    await list.keyboard.type("Begun");
+    await list.evaluate(selector => {
+        window.fluidTestBegunText = document.activeElement.matches(selector) ? document.activeElement.firstChild : null;
+    }, body + " p[data-fluid-block=\"editable\"]");
+    await list.waitForFunction(() => /^Begun$/m.test(document.querySelector(".fluid-edit-panel textarea").value), {timeout: 15000})
+        .catch(() => null);
+    await new Promise(resolve => setTimeout(resolve, 500));
+    const untouched = await list.evaluate(() => {
+        const node = window.fluidTestBegunText, selection = document.getSelection();
+        return JSON.stringify({kept: !!node && node.isConnected && node.parentNode === document.activeElement,
+            value: node && node.nodeValue, caret: selection.focusNode === node ? selection.focusOffset : null});
+    });
+    expect(untouched === JSON.stringify({kept: true, value: "Begun", caret: 5}),
+        "The paragraph's text, committed as typed, is left as it is by the rendering of its source, the caret after it: " + untouched);
+    await list.keyboard.type(" here.");
     const begunTyped = await list.waitForFunction(() => /^Begun here\.$/m.test(document.querySelector(".fluid-edit-panel textarea").value),
         {timeout: 15000}).then(() => true, () => false);
     expect(begunTyped, "What is typed into it is written into the post's source, as a paragraph: " + JSON.stringify(await sourceOf(list)));

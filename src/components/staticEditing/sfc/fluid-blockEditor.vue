@@ -425,7 +425,16 @@ document.addEventListener("fluid-source-cursor", event => fluid.blockEditor.mark
 fluid.blockEditor.beforeInput = function (record, element, event) {
     const tag = element.tagName.toLowerCase();
     const selection = document.getSelection();
-    if (event.inputType === "insertParagraph" && (tag === "p" || /^h[1-6]$/.test(tag))) {
+    if (event.inputType === "insertText" && event.data && element.textContent === "\u00a0" && element.firstChild) {
+        // A paragraph begun empty holds a placeholder, "&nbsp;" in its source - what is first typed replaces it, so
+        // that the paragraph shows just what its source, without the placeholder, renders to, and is left as it is
+        // when that is committed, keeping the caret
+        event.preventDefault();
+        element.firstChild.nodeValue = event.data;
+        selection.collapse(element.firstChild, event.data.length);
+        // Inserted by hand, which fires no input
+        fluid.blockEditor.scheduleLive(record, element);
+    } else if (event.inputType === "insertParagraph" && (tag === "p" || /^h[1-6]$/.test(tag))) {
         event.preventDefault();
         const range = selection.getRangeAt(0);
         range.deleteContents();
