@@ -16,7 +16,10 @@
 // carries the zip as its asset edit-in-infusion.zip, and is marked the repository's latest, the others not - so that
 // https://github.com/fluid-project/infusion-6/releases/latest/download/edit-in-infusion.zip is always the latest
 // extension, and .../releases/download/edit-in-infusion@<version>/edit-in-infusion.zip a given one. Since a tag must
-// name the commit that was released, the working tree must be clean unless tagging is skipped. A release's tarball is
+// name the commit that was released, the working tree must be clean unless tagging is skipped. A tag which exists
+// already is reused if it names HEAD, so that both releases may be made of one commit - e.g. npm run release, then
+// npm run npm-release - the second attaching its tarball to the GitHub release the first made, or making it should it
+// be missing. A tag naming any other commit stops the release - pass --no-tag with --npm to publish to npm alone. A release's tarball is
 // never replaced once attached, since the lockfiles of sites record its integrity - a fix is a fresh version.
 //
 // Run with: npm run release [-- options], or npm run npm-release [-- options] for --npm, where the options are
@@ -107,18 +110,75 @@ const remoteTagExists = function (tag) {
 };
 
 /**
- * Tag HEAD for a release, and, unless --no-github, push the tag and make a GitHub release of it
+ * The commit a tag names, locally or else on origin
+ * @param {String} tag - The tag
+ * @return {String|null} The commit's SHA, or null if the tag exists in neither
+ */
+const tagCommit = function (tag) {
+    let togo = null;
+    if (tagExists(tag)) {
+        togo = run("git", ["rev-parse", "refs/tags/" + tag + "^{commit}"]);
+    } else {
+        // An annotated tag is listed with its peeled commit, as refs/tags/<tag>^{}, after the tag object itself
+        const lines = run("git", ["ls-remote", "--tags", "origin", "refs/tags/" + tag, "refs/tags/" + tag + "^{}"])
+            .split("\n").filter(line => line !== "").map(line => line.split(/\s+/));
+        const peeled = lines.find(([, ref]) => ref.endsWith("^{}"));
+        togo = peeled ? peeled[0] : lines.length > 0 ? lines[0][0] : null;
+    }
+    return togo;
+};
+
+/**
+ * The names of the assets attached to a GitHub release
+ * @param {String} tag - The release's tag
+ * @return {String[]|null} Their names, or null if there is no release of the tag
+ */
+const releaseAssetNames = function (tag) {
+    let togo;
+    try {
+        togo = run("gh", ["release", "view", tag, "--json", "assets", "-q", ".assets[].name"]).split("\n").filter(name => name !== "");
+    } catch (error) {
+        togo = null;
+    }
+    return togo;
+};
+
+/**
+ * Tag HEAD for a release, and, unless --no-github, push the tag and make a GitHub release of it. A tag which exists
+ * already, naming HEAD, is reused - pushed should origin lack it - and its release, should it exist, given whichever of
+ * the assets it lacks
  * @param {Object} release - The release: `{tag, title, notes, latest, assets}`, `assets` the paths of files to attach
  * @return {Boolean} `true` once done
  */
 const tagAndRelease = function (release) {
-    run("git", ["tag", "-a", release.tag, "-m", release.title]);
-    console.log("Tagged " + release.tag);
+    if (tagExists(release.tag)) {
+        console.log("Reusing the tag " + release.tag + ", which names HEAD");
+    } else if (tagCommit(release.tag) !== null) {
+        run("git", ["fetch", "origin", "refs/tags/" + release.tag + ":refs/tags/" + release.tag]);
+        console.log("Reusing the tag " + release.tag + " from origin, which names HEAD");
+    } else {
+        run("git", ["tag", "-a", release.tag, "-m", release.title]);
+        console.log("Tagged " + release.tag);
+    }
     if (github) {
-        run("git", ["push", "origin", "refs/tags/" + release.tag]);
-        run("gh", ["release", "create", release.tag, "--verify-tag", "--title", release.title, "--notes", release.notes,
-            "--latest=" + release.latest, ...release.assets]);
-        console.log("Made the GitHub release " + release.tag);
+        if (!remoteTagExists(release.tag)) {
+            run("git", ["push", "origin", "refs/tags/" + release.tag]);
+        }
+        const existing = releaseAssetNames(release.tag);
+        if (existing === null) {
+            run("gh", ["release", "create", release.tag, "--verify-tag", "--title", release.title, "--notes", release.notes,
+                "--latest=" + release.latest, ...release.assets]);
+            console.log("Made the GitHub release " + release.tag);
+        } else {
+            // An asset already attached is never replaced - see the head of this file
+            const missing = release.assets.filter(asset => !existing.includes(path.basename(asset)));
+            if (missing.length > 0) {
+                run("gh", ["release", "upload", release.tag, ...missing]);
+                console.log("Attached " + missing.map(asset => path.basename(asset)).join(", ") + " to the GitHub release " + release.tag);
+            } else {
+                console.log("The GitHub release " + release.tag + " exists already");
+            }
+        }
     }
     return true;
 };
@@ -156,10 +216,23 @@ if (syncFluidVersion()) {
         throw new Error(message);
     }
 }
-// A package is out of date if its version is not in the registry, with --npm, and otherwise if its release has no tag
+/**
+ * Determine whether a package's tarball is attached to its GitHub release - which a release made by --npm lacks
+ * @param {String} dir - The package's directory, relative to the root
+ * @param {Object} pkg - Its package.json
+ * @return {Boolean} `true` if it is
+ */
+const tarballReleased = function (dir, pkg) {
+    const tag = releaseAssets.tagOf(dir, pkg);
+    const names = remoteTagExists(tag) ? releaseAssetNames(tag) : null;
+    return names !== null && names.includes(releaseAssets.tarballName(pkg));
+};
+
+// A package is out of date if its version is not in the registry, with --npm, and otherwise if its GitHub release does
+// not carry its tarball
 const outdated = releaseAssets.packageDirs().map(dir => ({dir, pkg: readPackage(dir)}))
     .filter(({dir, pkg}) => {
-        const released = toNpm ? isPublished(pkg.name, pkg.version) : remoteTagExists(releaseAssets.tagOf(dir, pkg));
+        const released = toNpm ? isPublished(pkg.name, pkg.version) : tarballReleased(dir, pkg);
         console.log((released ? "up to date: " : "to release: ") + pkg.name + "@" + pkg.version + " (" + dir + ")");
         return !released;
     });
@@ -184,9 +257,15 @@ if (outdated.length === 0 && !extensionOutdated) {
                 "commit them, or pass --no-tag:\n" + dirty);
         }
         const tags = [...outdated.map(({dir, pkg}) => tagOf(dir, pkg)), ...(extensionOutdated ? [extensionTag] : [])];
-        const clashing = tags.filter(tagExists);
+        // A tag existing already is reused if it names HEAD - as when the other kind of release was made of it
+        const head = run("git", ["rev-parse", "HEAD"]);
+        const clashing = tags.filter(tag => {
+            const commit = tagCommit(tag);
+            return commit !== null && commit !== head;
+        });
         if (clashing.length > 0) {
-            throw new Error("Tags already exist locally for " + clashing.join(", ") + " - delete them, or pass --no-tag");
+            throw new Error("Tags already exist for " + clashing.join(", ") + ", naming another commit than HEAD - " +
+                "bump the versions, or pass --no-tag");
         }
     }
     const tagged = [];
