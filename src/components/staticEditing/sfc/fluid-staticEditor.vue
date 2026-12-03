@@ -37,6 +37,14 @@ fluid.def("fluid.staticEditor", {
             basesHidden: true,
             basesText: "",
             basesDisabled: false,
+            // The notice offering to make a variant of the site - shown at once if the user can't commit to it, and as
+            // a variant is made - see fluid.staticEditing.checkAccess
+            variantHidden: true,
+            variantText: "",
+            variantDisabled: false,
+            variantMakeHidden: false,
+            variantHref: "",
+            variantLinkHidden: true,
             stateText: "",
             claimState: "none",
             commitDisabled: true,
@@ -149,6 +157,12 @@ fluid.def("fluid.staticEditor", {
             args: ["{self}.controller"]
         }
     },
+    makeVariant: {
+        $method: {
+            func: "fluid.staticEditing.makeVariant",
+            args: ["{self}.controller"]
+        }
+    },
     editConfig: {
         $method: {
             func: "fluid.staticEditing.editConfig",
@@ -199,6 +213,9 @@ fluid.def("fluid.staticEditor", {
     <div class="fluid-edit-panel" data-fluid-edit-ui="" hidden="@{state.hidden}" data-fluid-edit-ready="@{state.ready}"
          data-fluid-claim-state="@{state.claimState}">
         <header><img class="fluid-edit-logo" src="@{state.logoSrc}" width="24" height="24" alt=""><strong>Edit in Infusion</strong>
+            <button class="fluid-edit-icon-button fluid-edit-variant-button" disabled="@{state.variantDisabled}" aria-label="Make a variant of this site"
+                    title="Make a variant of this site - a site of your own, which follows this one's changes while holding yours"
+                    @onclick="{self}.makeVariant()"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M6 3v12M18 9a9 9 0 0 1-9 9M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"></path></svg></button>
             <button class="fluid-edit-close" title="Close the editor" aria-label="Close the editor" @onclick="{self}.close()">×</button></header>
         <!-- What edits the page, scrolling within the share of the panel's height which "Ask me anything" leaves it, so
              that a long source never pushes that panel out of view -->
@@ -207,6 +224,10 @@ fluid.def("fluid.staticEditor", {
             <div class="fluid-edit-status" data-fluid-status-kind="@{state.statusKind}" role="status">@{state.status}</div>
             <div class="fluid-edit-bases" hidden="@{state.basesHidden}"><span>@{state.basesText}</span>
                 <button class="fluid-edit-rebuild" disabled="@{state.basesDisabled}" @onclick="{self}.rebuildBases()">Rebuild from it</button></div>
+            <div class="fluid-edit-variant" hidden="@{state.variantHidden}"><span class="fluid-edit-variant-text">@{state.variantText}</span>
+                <a class="fluid-edit-variant-open" hidden="@{state.variantLinkHidden}" href="@{state.variantHref}" target="_blank" rel="noopener">Open your variant</a>
+                <button class="fluid-edit-variant-make" hidden="@{state.variantMakeHidden}" disabled="@{state.variantDisabled}"
+                        @onclick="{self}.makeVariant()">Make a variant</button></div>
             <div class="fluid-edit-framing-row" hidden="@{state.framingRowHidden}">
                 <label><input type="checkbox" class="fluid-edit-framing" checked="@{state.framing}"
                               @onchange="{self}.framingChanged({0})"> Also edit framing</label>
@@ -570,6 +591,27 @@ html[fl-docking-area-mode~="minimized"] > .fl-resize-bar {
 
 .fluid-edit-bases[hidden] {
     display: none;
+}
+
+/* A notice offering to make a variant of the site, which shows how its making goes, in the colours of the bases' */
+.fluid-edit-variant {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    padding: 6px 10px;
+    border-left: 4px solid #2b6cb0;
+    border-radius: 3px;
+    background: #ebf4ff;
+    font-size: 13px;
+}
+
+.fluid-edit-variant[hidden], .fluid-edit-variant [hidden] {
+    display: none;
+}
+
+.fluid-edit-variant-open {
+    font-weight: 600;
 }
 
 /* An error, in the colour the extension's popup shows its own in, set apart from the notes of progress */

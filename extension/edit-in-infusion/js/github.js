@@ -339,6 +339,188 @@ fluidGitHub.commitChangeset = async function ({repo, branch, files, message}) {
     return togo;
 };
 
+// Making a variant of a site: a new site of the user's own whose base is the site viewed - inheriting all of its
+// content, layout and configuration, and following its changes, while holding only what the user changes. Its
+// repository is generated from a template, fluid-project/wend-site-template, which carries the workflow building and
+// deploying it, since writing a workflow file needs a scope, `workflow`, which the extension doesn't ask for. Every
+// step needs only `public_repo` - see a-scratch/reports/site-inheritance.md and github-pages-to-action.md in Infusion 6.
+
+// The template repository from which a variant's repository is generated - replaced, in a build for testing alone, by
+// `variantTemplate` in storage
+fluidGitHub.variantTemplate = "fluid-project/wend-site-template";
+
+/**
+ * Find the login of the user signed in, asking GitHub if it isn't recorded, e.g. for a personal access token
+ * @return {Promise<String|null>} The login, or null if not signed in, or GitHub doesn't say
+ */
+fluidGitHub.login = async function () {
+    const stored = await chrome.storage.local.get(["githubToken", "githubLogin"]);
+    let login = null;
+    if (stored.githubToken && stored.githubLogin) {
+        login = stored.githubLogin;
+    } else if (stored.githubToken) {
+        const user = await fluidGitHub.call("GET", (await fluidGitHub.apiBase()) + "/user");
+        login = user.ok ? user.body.login : null;
+        if (login) {
+            await chrome.storage.local.set({githubLogin: login});
+        }
+    }
+    return login;
+};
+
+/**
+ * Determine whether the user may commit to a repository
+ * @param {String} repo - The repository, "owner/name"
+ * @return {Promise<Object>} `{signedIn, login, push}` - `push` whether the user may commit to it
+ */
+fluidGitHub.access = async function (repo) {
+    const login = await fluidGitHub.login();
+    let push = false;
+    if (login) {
+        const reply = await fluidGitHub.call("GET", (await fluidGitHub.apiBase()) + "/repos/" + repo);
+        push = reply.ok && !!(reply.body.permissions && reply.body.permissions.push);
+    }
+    return {signedIn: !!login, login, push};
+};
+
+/**
+ * Determine whether the user has a repository of the given name already
+ * @param {String} owner - The user's login
+ * @param {String} name - The name
+ * @return {Promise<Boolean>} `true` if the name is free
+ */
+fluidGitHub.nameFree = async function (owner, name) {
+    const reply = await fluidGitHub.call("GET", (await fluidGitHub.apiBase()) + "/repos/" + owner + "/" + encodeURIComponent(name));
+    return reply.status === 404;
+};
+
+/**
+ * Wait a while
+ * @param {Number} delay - How long, in ms
+ * @return {Promise} Resolves once it has passed
+ */
+fluidGitHub.wait = delay => new Promise(resolve => setTimeout(resolve, delay));
+
+/**
+ * The files particular to a variant, committed to its repository once generated from the template
+ * @param {Object} options - The variant
+ * @param {String} options.repo - Its repository, "owner/name"
+ * @param {String} options.url - Where Pages publishes it
+ * @param {String} options.title - Its title
+ * @param {String} options.parent - The repository of the site it is a variant of
+ * @param {String} options.branch - Its branch
+ * @param {String} options.head - The commit at the head of that branch, at which the variant is first built
+ * @param {Object} options.editing - The parent's editing configuration
+ * @return {Object<String, String>} The text of each file, by its path
+ */
+fluidGitHub.variantFiles = function ({repo, url, title, parent, branch, head, editing}) {
+    const json = value => JSON.stringify(value, null, 4) + "\n";
+    return {
+        "wend.site.json": json({
+            "//": "How wend builds this site - see js/site.js of the wend package. It is a variant of " + parent + ": its base, whose content, layout and configuration it inherits, and whose changes it follows. A file of this site takes the place of the base's at the same path",
+            bases: [{repo: parent, branch}],
+            editing: "wend/editing.json"
+        }),
+        // The parent's editing, naming this repository, to which the variant's edits are committed
+        "wend/editing.json": json({...editing, repo, branch: "main"}),
+        // Merged over the parent's configuration, member by member
+        "wend.json": json({config: {title, baseURL: url.replace(/\/$/, "")}}),
+        // The commit of the parent first built - the site's workflow moves it on as the parent changes
+        "wend.bases.lock.json": json({[parent]: {branch, sha: head}})
+    };
+};
+
+/**
+ * Make a variant of a site - generate its repository from the template, turn on its publishing by GitHub Pages from
+ * its workflow's deployments, and commit the files particular to it, which sets off its first build
+ * @param {Object} options - The variant
+ * @param {String} options.parent - The repository of the site it is a variant of, "owner/name"
+ * @param {String} options.branch - That site's branch
+ * @param {String} options.name - The name of the variant's repository, beneath the user's account
+ * @param {String} options.title - The variant's title
+ * @param {Function} [options.progress] - Receives a line describing each step as it begins
+ * @return {Promise<Object>} `{ok: true, repo, url}`, or `{ok: false, message}`
+ */
+fluidGitHub.makeVariant = async function ({parent, branch, name, title, progress = () => null}) {
+    const apiBase = await fluidGitHub.apiBase();
+    const owner = await fluidGitHub.login();
+    const repo = owner + "/" + name;
+    let togo;
+    if (!owner) {
+        togo = {ok: false, message: "Not signed in to GitHub - sign in from the extension's options"};
+    } else {
+        progress("Reading " + parent);
+        const descriptor = JSON.parse((await fluidGitHub.readPublic(parent, branch, "wend.site.json")).text);
+        const editing = JSON.parse((await fluidGitHub.readPublic(parent, branch, descriptor.editing)).text);
+        const [heads] = await fluidGitHub.baseHeads([{repo: parent, branch}]);
+        progress("Making the repository " + repo);
+        const template = await fluidGitHub.setting("variantTemplate", fluidGitHub.variantTemplate);
+        const generated = await fluidGitHub.call("POST", apiBase + "/repos/" + template + "/generate",
+            {owner, name, private: false, include_all_branches: false});
+        if (!heads.head) {
+            togo = {ok: false, message: "Can't find the latest commit of " + parent};
+        } else if (!generated.ok) {
+            togo = {ok: false, message: "GitHub refused to make the repository " + repo + ": " + generated.status + " " + JSON.stringify(generated.body)};
+        } else {
+            // The repository is filled from the template a moment after it is made
+            let ready = false;
+            for (let attempt = 0; attempt < 30 && !ready; attempt++) {
+                ready = (await fluidGitHub.call("GET", apiBase + "/repos/" + repo + "/branches/main")).ok;
+                if (!ready) {
+                    await fluidGitHub.wait(1000);
+                }
+            }
+            progress("Turning on its publishing");
+            const pagesUrl = apiBase + "/repos/" + repo + "/pages";
+            const enabled = ready ? await fluidGitHub.call("POST", pagesUrl, {build_type: "workflow"}) : null;
+            // 409 if publishing is on already
+            const pages = enabled && enabled.status === 409 ? await fluidGitHub.call("GET", pagesUrl) : enabled;
+            if (!ready) {
+                togo = {ok: false, message: "The repository " + repo + " was made, but GitHub didn't fill it from its template"};
+            } else if (!pages.ok) {
+                togo = {ok: false, message: "GitHub refused to publish " + repo + ": " + pages.status + " " + JSON.stringify(pages.body)};
+            } else {
+                progress("Committing its files");
+                const url = pages.body.html_url;
+                const placeholder = await fluidGitHub.read(repo, "main", "wend.site.json").catch(() => null);
+                const texts = fluidGitHub.variantFiles({repo, url, title, parent, branch, head: heads.head, editing});
+                const files = Object.entries(texts).map(([path, text]) => ({path, content: fluidGitHub.encode(text),
+                    baseSha: path === "wend.site.json" && placeholder ? placeholder.sha : undefined}));
+                const committed = await fluidGitHub.commitChangeset({repo, branch: "main", files,
+                    message: "Make this site a variant of " + parent});
+                if (committed.ok) {
+                    const {fluidVariants = {}} = await chrome.storage.local.get("fluidVariants");
+                    await chrome.storage.local.set({fluidVariants: {...fluidVariants, [repo]: {url, parent, made: Date.now()}}});
+                    togo = {ok: true, repo, url};
+                } else {
+                    togo = {ok: false, message: committed.message};
+                }
+            }
+        }
+    }
+    return togo;
+};
+
+/**
+ * Determine whether a variant the extension made has been published - whether its site's trace can be read
+ * @param {String} repo - The variant's repository
+ * @return {Promise<Object>} `{published, url}` - `url` null for a repository the extension didn't make
+ */
+fluidGitHub.variantPublished = async function (repo) {
+    const {fluidVariants = {}} = await chrome.storage.local.get("fluidVariants");
+    const variant = fluidVariants[repo];
+    let published = false;
+    if (variant) {
+        try {
+            const response = await fetch(variant.url.replace(/\/?$/, "/") + "fluid-trace.json?t=" + Date.now(), {credentials: "omit", cache: "no-store"});
+            published = response.ok;
+        } catch (error) {
+            published = false;
+        }
+    }
+    return {published, url: variant ? variant.url : null};
+};
+
 // Signing in by GitHub's device flow, which needs only the OAuth App's public client id: the extension asks GitHub for
 // a code, the user enters it at GitHub's page for devices and authorizes the App, and the extension polls until GitHub
 // issues the token. No secret, and so no server of the extension's own, is needed - the service worker, holding

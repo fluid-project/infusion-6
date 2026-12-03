@@ -1226,6 +1226,7 @@ const fluidStaticEditingScope = function (fluid) {
         if (!edit.basesChecked) {
             edit.basesChecked = true;
             fluid.staticEditing.checkBases(edit);
+            fluid.staticEditing.checkAccess(edit);
         }
     };
 
@@ -3301,6 +3302,96 @@ const fluidStaticEditingScope = function (fluid) {
     };
 
     /**
+     * Check whether the user may commit to the site's repository, and if not, offer to make a variant of the site - a
+     * site of their own whose base is this one, which they may edit. Signed out, nothing is offered, since signing in
+     * may yet give them access
+     * @param {Object} edit - The controller
+     * @return {Promise} Resolves once checked
+     */
+    fluid.staticEditing.checkAccess = async function (edit) {
+        let access = null;
+        try {
+            access = await fluid.staticEditing.send(edit, {type: "repo-access", repo: edit.provenance.repo});
+        } catch (error) {
+            access = null;
+        }
+        if (access && access.signedIn && !access.push && !edit.variant) {
+            edit.state.variantText = "You can't commit to " + edit.provenance.repo + ", so edits made here can't be published. " +
+                "Make a variant of this site - a site of your own, which follows this one's changes - and edit that instead.";
+            edit.state.variantHidden = false;
+        }
+    };
+
+    /**
+     * Find the title of the site, as its pages name it to the web
+     * @return {String} The title, or "" if the page doesn't give it
+     */
+    fluid.staticEditing.siteTitle = function () {
+        const meta = document.querySelector("meta[property=\"og:site_name\"]");
+        return meta ? meta.getAttribute("content") || "" : "";
+    };
+
+    /**
+     * Make a variant of the site, as the user names it in a window of the editing client's own, and watch for it to be
+     * published - see fluidVariant in the extension's background.js
+     * @param {Object} edit - The controller
+     * @return {Promise} Resolves once the variant is made, or not
+     */
+    fluid.staticEditing.makeVariant = async function (edit) {
+        const before = {text: edit.state.variantText, hidden: edit.state.variantHidden};
+        edit.state.variantDisabled = true;
+        edit.state.variantHidden = false;
+        edit.state.variantText = "Name your variant in the window opened - it is made once you confirm it.";
+        try {
+            const result = await fluid.staticEditing.send(edit, {type: "variant-make", repo: edit.provenance.repo,
+                branch: edit.provenance.branch, title: fluid.staticEditing.siteTitle()});
+            if (result.ok) {
+                edit.variant = result;
+                edit.state.variantMakeHidden = true;
+                edit.state.variantText = "Your variant, " + result.repo + ", is made, and is being built - the first build takes " +
+                    "a minute or two. It can be opened here once it is published.";
+                fluid.staticEditing.awaitVariant(edit, result);
+            } else {
+                edit.state.variantDisabled = false;
+                edit.state.variantText = before.text;
+                edit.state.variantHidden = before.hidden;
+                if (!result.declined) {
+                    fluid.staticEditing.setError(edit, result.message);
+                }
+            }
+        } catch (error) {
+            edit.state.variantDisabled = false;
+            edit.state.variantText = before.text;
+            edit.state.variantHidden = before.hidden;
+            fluid.staticEditing.setError(edit, error);
+        }
+    };
+
+    /**
+     * Poll until a variant just made is published, then offer to open it
+     * @param {Object} edit - The controller
+     * @param {Object} variant - `{repo, url}`
+     */
+    fluid.staticEditing.awaitVariant = function (edit, variant) {
+        clearTimeout(edit.variantTimer);
+        edit.variantTimer = setTimeout(async function () {
+            let status = null;
+            try {
+                status = await fluid.staticEditing.send(edit, {type: "variant-published", repo: variant.repo});
+            } catch (error) {
+                status = null;
+            }
+            if (status && status.published) {
+                edit.state.variantText = "Your variant, " + variant.repo + ", is published.";
+                edit.state.variantHref = status.url;
+                edit.state.variantLinkHidden = false;
+            } else {
+                fluid.staticEditing.awaitVariant(edit, variant);
+            }
+        }, edit.pollInterval);
+    };
+
+    /**
      * Show a line of status in the panel
      * @param {Object} edit - The controller
      * @param {String} text - The status
@@ -3788,6 +3879,7 @@ const fluidStaticEditingScope = function (fluid) {
             fluid.titleTooltips.unbind(edit.titleTooltips);
         }
         clearTimeout(edit.widgetsTimer);
+        clearTimeout(edit.variantTimer);
         Object.entries(edit.listeners || {}).forEach(([type, listener]) => document.removeEventListener(type, listener));
         document.removeEventListener("click", edit.onFramingClick, true);
         window.removeEventListener("hashchange", edit.onHashChange);

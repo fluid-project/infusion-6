@@ -1,0 +1,3 @@
+{
+    "//": "How wend builds this site - see js/site.js of the wend package. This is the template's placeholder. As the Edit in Infusion extension makes a site from this template, it replaces this with the site's own descriptor, naming the site copied as its base, and the site's editing configuration. Until then, the workflow doesn't build the site"
+}

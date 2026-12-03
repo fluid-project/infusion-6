@@ -150,6 +150,92 @@ const confirmAndCommit = async function (id) {
     return togo;
 };
 
+// The variants awaiting the user's decision, each in a window of the extension's own, variant.html, in which the user
+// names the variant and confirms making it - as a commit is confirmed, since the panel asking runs in the page's own
+// world, where any of the page's scripts could ask. Keyed by the id of the request, in the window's URL
+const fluidVariant = {pending: {}, requestCount: 0};
+
+/**
+ * Ask the user whether to make a variant of a site, and what to call it
+ * @param {Object} offer - What the window shows - `{parent, branch, login, name, title}`, `name` and `title` those
+ * suggested
+ * @return {Promise<Object|null>} Resolves `{name, title}` as the user chose them, or null should they decline, or close
+ * the window
+ */
+fluidVariant.ask = function (offer) {
+    const request = String(++fluidVariant.requestCount) + "-" + Date.now();
+    return new Promise(resolve => {
+        fluidVariant.pending[request] = {offer, resolve, windowId: null};
+        chrome.windows.create({url: chrome.runtime.getURL("variant.html?request=" + request), type: "popup", width: 560, height: 520},
+            window => {
+                if (fluidVariant.pending[request]) {
+                    fluidVariant.pending[request].windowId = window ? window.id : null;
+                }
+            });
+    });
+};
+
+/**
+ * Settle a request to make a variant, closing its window
+ * @param {String} request - The request's id
+ * @param {Object|null} chosen - `{name, title}`, or null if the user declined
+ */
+fluidVariant.settle = function (request, chosen) {
+    const pending = fluidVariant.pending[request];
+    if (pending) {
+        delete fluidVariant.pending[request];
+        pending.resolve(chosen);
+        if (pending.windowId !== null) {
+            chrome.windows.remove(pending.windowId, () => chrome.runtime.lastError);
+        }
+    }
+};
+
+// A window closed before the user decides declines the variant
+chrome.windows.onRemoved.addListener(windowId => {
+    Object.entries(fluidVariant.pending).filter(([, pending]) => pending.windowId === windowId)
+        .forEach(([request]) => fluidVariant.settle(request, null));
+});
+
+// What may name a repository on GitHub
+fluidVariant.namePattern = /^[A-Za-z0-9._-]{1,100}$/;
+
+/**
+ * Suggest a name for the repository of a variant, free beneath the user's account
+ * @param {String} login - The user's login
+ * @param {String} parent - The repository of the site it is a variant of
+ * @return {Promise<String>} The name
+ */
+fluidVariant.suggestName = async function (login, parent) {
+    const stem = parent.split("/")[1] + "-variant";
+    let name = stem;
+    for (let count = 2; count < 10 && !(await fluidGitHub.nameFree(login, name)); count++) {
+        name = stem + "-" + count;
+    }
+    return name;
+};
+
+/**
+ * Make a variant of the site a page belongs to, on the page's request, once the user has named it and confirmed it
+ * @param {Object} message - The request - `{repo, branch, title}`, the site's repository and branch, and its title
+ * @return {Promise<Object>} `{ok: true, repo, url}`, `{ok: false, declined: true}` if the user declined, or `{ok: false,
+ * message}`
+ */
+fluidVariant.make = async function (message) {
+    const login = await fluidGitHub.login();
+    let togo;
+    if (!login) {
+        togo = {ok: false, message: "Sign in to GitHub first, from the extension's button - a variant is made in your own account"};
+    } else {
+        const title = (message.title || message.repo) + " - a variant";
+        const chosen = await fluidVariant.ask({parent: message.repo, branch: message.branch, login,
+            name: await fluidVariant.suggestName(login, message.repo), title});
+        togo = chosen ? await fluidGitHub.makeVariant({parent: message.repo, branch: message.branch, name: chosen.name, title: chosen.title}) :
+            {ok: false, declined: true};
+    }
+    return togo;
+};
+
 // Each handler receives the message and the sender, and returns a promise for the reply
 const handlers = {
     "claim-get": message => fluidClaims.get(fluidClaims.idOf(message.repo, message.path)),
@@ -197,6 +283,34 @@ const handlers = {
     "base-read": message => fluidGitHub.readPublic(message.repo, message.ref, message.path),
     "base-heads": message => fluidGitHub.baseHeads(message.bases || []),
     "bases-rebuild": message => fluidGitHub.rebuildFromBases(message),
+    // Whether the user may commit to the page's repository - if not, the panel offers to make a variant of the site
+    "repo-access": message => fluidGitHub.access(message.repo),
+    "variant-make": message => fluidVariant.make(message),
+    // Only of a variant the extension made - see fluidGitHub.variantPublished
+    "variant-published": message => fluidGitHub.variantPublished(message.repo),
+    // What a request to make a variant offers, for variant.html
+    "variant-review": (message, sender) => {
+        const pending = fromExtensionPage(sender) ? fluidVariant.pending[message.request] : undefined;
+        return pending ? pending.offer : null;
+    },
+    // Whether a name is free for the variant's repository, for variant.html - `{valid, free}`
+    "variant-name": async (message, sender) => {
+        const pending = fromExtensionPage(sender) ? fluidVariant.pending[message.request] : undefined;
+        const valid = !!pending && fluidVariant.namePattern.test(message.name || "");
+        return {valid, free: valid && await fluidGitHub.nameFree(pending.offer.login, message.name)};
+    },
+    // The user's decision - `true` if it was awaited, and so acted on
+    "variant-decide": (message, sender) => {
+        const awaited = fromExtensionPage(sender) && !!fluidVariant.pending[message.request];
+        const chosen = message.confirmed && fluidVariant.namePattern.test(message.name || "") ?
+            {name: message.name, title: String(message.title || "").trim() || message.name} : null;
+        if (awaited) {
+            fluidVariant.settle(message.request, chosen);
+        }
+        return awaited;
+    },
+    // A window naming a variant is still open - which keeps the service worker running, as "confirm-alive" does
+    "variant-alive": (message, sender) => fromExtensionPage(sender) && !!fluidVariant.pending[message.request],
     "signin-status": () => fluidGitHub.signInStatus(),
     // A page's report of what it is showing - marking the icon with a pencil while its editor is open, or while an edit
     // is held on it - see fluidEditBackground.markPage

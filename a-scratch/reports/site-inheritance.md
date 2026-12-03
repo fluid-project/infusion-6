@@ -84,6 +84,10 @@ Infusion 6.6.3, wend 1.1.0 and edit-in-infusion 1.0.2 are bumped, none yet relea
     at the first step;
   - commits the lock file with `docs/`.
 
+  Since superseded: the workflow no longer commits `docs/`, but keeps the built site on `gh-pages` and deploys it to
+  Pages, whose source is "GitHub Actions" - see [`github-pages-to-action.md`](github-pages-to-action.md). A scheduled
+  run commits the lock file alone to the source branch, when a base has moved on.
+
   edit-in-infusion-review's `.gitignore` now ignores `.wend/`.
 - **Preview worker.** `js/previewWorker.js` is published as `wend-preview-sw.js` at the site's root, and named in every
   page's provenance as `previewWorker`.
@@ -130,14 +134,17 @@ Infusion 6.6.3, wend 1.1.0 and edit-in-infusion 1.0.2 are bumped, none yet relea
 
 ## 4. What remains
 
-1. **Creating a soft fork from the extension.** To keep users out of GitHub's UI, the extension should offer "Make my
+1. **Creating a variant from the extension** - since built, as "Make a variant" in the panel: see section 8.
+   Called a "soft fork" until then, and "Make my own copy of this site", which suggested a snapshot, where a variant
+   follows its base's changes. To keep users out of GitHub's UI, the extension should offer "Make my
    own copy of this site" on any wend page. It would, through the API:
    - create a repository;
    - commit `wend.site.json` naming the current repo as its base, its own `editing.json` and `wend.json` (title,
      `baseURL`), `package.json`, `.gitignore` and the template workflow;
    - set the workflow's token to write (`PUT /repos/{o}/{r}/actions/permissions/workflow`), since new repositories may
      default to read-only;
-   - enable Pages from `docs/` on `main` (`POST /repos/{o}/{r}/pages`);
+   - enable Pages from `docs/` on `main` (`POST /repos/{o}/{r}/pages`) - since the build moved to `gh-pages` and a
+     deployment, with `{"build_type": "workflow"}` instead, as section 7's alternative;
    - then watch the first build, as it watches publishing.
 
    **Settled by the test in section 6 (results there): the template route works with `public_repo`.** Previously: committing a file beneath `.github/workflows/` needs the OAuth `workflow`
@@ -201,7 +208,10 @@ GitHub's side is one public template repository, which we maintain.
 
    None of these is beneath `.github/workflows/`, so `public_repo` covers the commit.
 4. **Turn on Pages, and the workflow token's write permission.** The two calls whose scopes are unknown. The
-   template's own settings may make one or both unnecessary, which is also unverified.
+   template's own settings may make one or both unnecessary, which is also unverified. Since the build moved to
+   `gh-pages`: Pages is turned on with `{"build_type": "workflow"}`, and the permissions the workflow declares in its
+   own file make the second call unnecessary - both shown by `pages-workflow-probe/probe-pages-workflow.sh`, whose
+   results are in [`github-pages-to-action.md`](github-pages-to-action.md).
 5. **Watch the first build**, as the panel watches publishing, then take the user to the new site.
 
 ## 6. Test plan: settling the scopes
@@ -302,10 +312,43 @@ Nothing else can do it, so the extension's call is the way:
 - The workflow's own `GITHUB_TOKEN` can't create a Pages site. `actions/configure-pages` with `enablement: true`
   needs a token with administration rights, i.e. a stored personal token: the infrastructure to avoid.
 
-An alternative for the future: `POST .../pages` with `{"build_type": "workflow"}` makes Pages publish what the workflow
+An alternative for the future - since adopted, see [`github-pages-to-action.md`](github-pages-to-action.md), and to
+verified by `pages-workflow-probe/probe-pages-workflow.sh`: `POST .../pages` with `{"build_type": "workflow"}` makes Pages publish what the workflow
 uploads (`actions/upload-pages-artifact`, `actions/deploy-pages`), so the build need not commit `docs/` and the
 workflow token need not write contents. It would need `pages: write` and `id-token: write` in the workflow, and wend's
 trace check would follow the deployment rather than a commit. Untested.
 
 If the call fails, e.g. because GitHub changes what it asks of the token, the extension should say so and give the one
 link to the repository's Pages settings: the "emergency/exception" case.
+
+## 8. Making a variant, as built
+
+The panel offers *Make a variant* - a new site of the user's own whose base is the site viewed, inheriting all of its
+content, layout and configuration, and following its changes, while holding only what the user changes. It is offered
+by a button in the panel's header on any page, and urged by a notice beneath it on a site the user can't commit to.
+
+- **The panel** (`fluid.staticEditing.checkAccess`, `makeVariant` and `awaitVariant` in `fluid-staticEditing.js`) asks
+  the extension whether the user may commit to the site (`repo-access`), asks it to make the variant (`variant-make`),
+  and polls until the variant is published (`variant-published`), then links to it. The relay passes `repo-access` and
+  `variant-make` only for the page's own repository and branch, and the extension answers `variant-published` only
+  for a variant it made.
+- **The user names it** in a window of the extension's own, `variant.html`, which no script of the page can reach -
+  since any of the page's scripts could ask for a variant, as for a commit. It suggests a name, `<site>-variant`, free
+  in the user's account, and a title, the site's own with " - a variant", and checks the name as it is typed.
+- **The extension makes it** (`fluidGitHub.makeVariant` in `github.js`), with the user's `public_repo` token:
+  1. reads the site's `wend.site.json`, its editing configuration, and the head of its branch, without credentials;
+  2. generates `<login>/<name>` from `fluid-project/wend-site-template`, and waits for its `main`;
+  3. turns on Pages with `{"build_type": "workflow"}`, which gives the variant's address;
+  4. commits, as one changeset replacing the template's placeholder:
+     - `wend.site.json`, naming the site as its base, `{"repo", "branch"}`, and `wend/editing.json` as its editing;
+     - `wend/editing.json`, the site's own, naming the variant's repository and `main`;
+     - `wend.json`, its title and `baseURL`, merged over the site's configuration;
+     - `wend.bases.lock.json`, pinning the site at its head - which also lets the scheduled run of the workflow move
+       it on, since a site with no lock file is never checked.
+- **The test**, `extension/test/variant-scenario.js`, in `test:extension`, makes a variant against the mock GitHub,
+  which now generates repositories from a stand-in for the template (`fixtures/wend-site-template`), serves their Git
+  Data API and Pages, and runs their workflow, building with the site as the base. It checks what is committed, that
+  the variant is built and published, and that its pages show the site's posts as inherited, beneath the variant's
+  own title.
+
+Not yet done: a variant in an organisation rather than the user's own account, and a private variant.

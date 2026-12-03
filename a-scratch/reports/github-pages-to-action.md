@@ -12,8 +12,11 @@ Before the change, as read from the Pages API:
 | ponder | `main` `/docs`, `build_type: legacy` | custom, `ponder.org.uk`, also in `docs/CNAME` |
 | edit-in-infusion-review (the sandbox) | `main` `/docs`, `build_type: legacy` | `amb26.github.io/edit-in-infusion-review/` |
 
-Status: the owner has switched both sources to "GitHub Actions", ahead of the new workflow, accepting a spell in which
-the sites don't update - the old workflow commits `docs/` but deploys nothing.
+Status: done for both sites. The owner switched both sources to "GitHub Actions" ahead of the new workflow, accepting a
+spell in which the sites didn't update. Each site's first run of the new workflow then succeeded: ponder's, seeded from
+its committed `docs/`, in 45s; edit-in-infusion-review's, with `docs/` already removed from `main`, building its 14
+pages from nothing, in 31s. Both sites now ignore `docs/`. What remains for new sites is
+`pages-workflow-probe/probe-pages-workflow.sh`, below.
 
 ## Existing sites
 
@@ -63,5 +66,34 @@ Unverified:
 - that a token with only `public_repo` may make this call with `build_type: "workflow"`;
 - that the first deployment then succeeds with no other setting.
 
-The probe `site-inheritance-scope-probe/probe-template-scopes.sh` settles these, with its step 8's body changed and a
-template whose workflow deploys. It creates repositories on GitHub, so is run by hand, as before.
+`pages-workflow-probe/probe-pages-workflow.sh` settles these, modelled on the earlier
+`site-inheritance-scope-probe/probe-template-scopes.sh`. Its template holds only `pages-workflow-probe/probe.yml`: the
+permissions and GitHub-facing steps of wend's workflow, without wend. It creates repositories on GitHub, so is run by
+hand, as before.
+
+## Results of the probe
+
+Run by hand on 2026-12-03, with a classic token holding only `public_repo`, generating `amb26/wend-pages-site-test`
+from a template `amb26/wend-pages-template-test` holding only `pages-workflow-probe/probe.yml`. Every step passed:
+
+| Step | Result |
+|---|---|
+| 1 | Generation from the template: 201, accepted scopes `public_repo, repo`, as in `site-inheritance.md` section 6 |
+| 2 | `main` existed after 3s |
+| 3 | Enabling Pages with `{"build_type": "workflow"}`: 201, before any `gh-pages` existed. Pages then reported `build_type: workflow`, at `https://amb26.github.io/wend-pages-site-test/` |
+| 4 | The repository's default workflow permissions: `read`, left so |
+| 5 | Committing `wend.site.json`: 201 |
+| 6 | Two runs, both successful: the generated commit's, which did nothing, since its `wend.site.json` named no editing, and the commit's, which built and deployed |
+| 7 | `gh-pages` existed, pushed by the workflow |
+| 8 | The page was served, "Deployed from 77b1d0e" |
+
+So:
+- The extension can make a new site publish from the workflow's deployments with the token it already holds, by one
+  call, as soon as the repository exists.
+- The permissions the workflow declares in its own file are enough, both to push `gh-pages` and to deploy, though the
+  repository's default is `read`. The call setting the workflow's token to write, which section 5 of
+  `site-inheritance.md` included, isn't needed, and the scope it would ask is no longer a question.
+- The check of `wend.site.json` for `editing` keeps the generated commit's run from building or deploying.
+
+The responses, headers and bodies, are archived in `pages-workflow-probe/pages-probe-results/`. They hold no token: the only
+matches for "Authorization" are GitHub's `Vary` headers.

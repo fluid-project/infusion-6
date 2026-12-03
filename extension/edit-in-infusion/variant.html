@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Make a variant - Edit in Infusion</title>
+    <link rel="stylesheet" href="css/common.css">
+    <style>
+        :root { --accent: #2b6cb0; --muted: #555; --line: #dde3ea; }
+        body { font: 14px/1.45 system-ui, sans-serif; margin: 0; padding: 16px; color: #1a202c; background: #fff; }
+        h1 { font-size: 17px; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
+        p { margin: 0 0 10px; }
+        label { display: block; font-weight: 600; margin: 0 0 4px; }
+        .field { margin: 0 0 12px; }
+        .field input { font: inherit; width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; }
+        .repo { display: flex; align-items: baseline; gap: 2px; }
+        .repo span { color: var(--muted); white-space: nowrap; }
+        .note { color: var(--muted); font-size: 12.5px; margin: 4px 0 0; }
+        .note[data-kind="error"] { color: #9b2c2c; }
+        .buttons { display: flex; gap: 8px; }
+        button { font: inherit; font-weight: 600; padding: 8px 14px; border-radius: 6px; cursor: pointer; }
+        #make { border: 0; background: var(--accent); color: #fff; }
+        #make:disabled { background: #a0aec0; cursor: not-allowed; }
+        #decline { border: 1px solid var(--line); background: #fff; }
+    </style>
+</head>
+<body>
+    <h1><img src="icons/icon-32.png" alt="" width="24" height="24"> Make a variant</h1>
+    <p>A variant of <strong id="parent" class="fl-monospace"></strong> is a site of your own, which shows everything
+        this site shows, and follows its changes, while you add to it and change it as you like. Only what you change is
+        held in your variant - every page you leave alone stays as this site has it.</p>
+    <p>It is made as a new public repository in your GitHub account, and published by GitHub Pages.</p>
+    <div class="field">
+        <label for="name">Repository</label>
+        <div class="repo"><span id="owner" class="fl-monospace"></span><input type="text" id="name" class="fl-monospace" spellcheck="false"></div>
+        <p class="note" id="name-note" role="status"></p>
+    </div>
+    <div class="field">
+        <label for="title">Title</label>
+        <input type="text" id="title">
+        <p class="note">The title of your variant - you may change it, as any of its configuration, once it is made.</p>
+    </div>
+    <p class="note" id="status" role="status"></p>
+    <div class="buttons">
+        <button id="make" disabled>Make variant</button>
+        <button id="decline">Cancel</button>
+    </div>
+    <script src="js/variant.js"></script>
+</body>
+</html>

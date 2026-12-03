@@ -29,8 +29,9 @@ its theme's names: the layer of the root of a site's tree, e.g. `beautifulWend.s
 
 ## Sites built on other sites
 
-A site may be an overlay of one or more other sites, its *bases*: e.g. a "soft fork", which names an existing site's
-repository as its base and then changes what it likes. It names them in `wend.site.json`:
+A site may be an overlay of one or more other sites, its *bases*: e.g. a *variant*, which names an existing site's
+repository as its base, follows its changes, and changes what it likes - as the "Edit in Infusion" extension makes one,
+by *Make a variant* in its panel. It names them in `wend.site.json`:
 
 ```json
 {

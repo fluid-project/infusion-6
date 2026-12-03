@@ -107,7 +107,7 @@ repository. This should hold wherever the site is served from, so long as the tr
 
 ## New sites made from the template
 
-[`site-inheritance.md`](site-inheritance.md) designs "Make my own copy of this site": the extension generates a repository from a public
+[`site-inheritance.md`](site-inheritance.md) designs "Make a variant", once called "Make my own copy of this site": the extension generates a repository from a public
 template, `fluid-project/wend-site-template` - not yet made; a throwaway `amb26/wend-template-test` served the probe in
 its section 6 - and commits the files particular to the new site, among them `wend.site.json` naming the site copied
 as its base. The template carries the workflow, `packages/wend/workflows/build-site.yml`, which the sandbox also uses.
@@ -121,17 +121,36 @@ extension's `public_repo` scope - though with `build_type: "workflow"` this is s
 Changing the template workflow, then, makes every site generated from it start without committed output, and its
 generated `.gitignore` should name `docs/`.
 
-## To be done
+## The lock file stays on the source branch
 
-1. Change the template workflow, `packages/wend/workflows/build-site.yml`, to keep its output on `gh-pages` and deploy
-   it, as above, and to skip the build on a generated commit, whose `wend.site.json` names no `editing`, as
-   `site-inheritance.md` section 6 asks. Then apply it to ponder and the sandbox, each with a one-off seeding of `gh-pages` from its current
-   `docs/`, so that its first build is reactive, and the commit removing `docs/` from its source branch and ignoring it.
-2. `wend.bases.lock.json` is still committed to the source branch by the scheduled run, when a base has moved on - a
-   rare and small change, but a second writer still. Its pins could be held on `gh-pages` instead.
-   The extension's `fluidGitHub.rebuildFromBases` also writes it, as a deliberate source change, which may stay.
-3. Each existing site's Pages source must be changed to "GitHub Actions" - a change to GitHub, for its owner to make.
-   The extension's creation of a new site should enable Pages with `{"build_type": "workflow"}`, verified with a
-   `public_repo` token as section 6 of `site-inheritance.md` verified the rest.
-4. When `fluid-project/wend-site-template` is made, give it the changed workflow and a `.gitignore` naming `docs/`, and
-   update `site-inheritance.md` sections 4, 5 and 7, which assume publishing from `main` `/docs`.
+`wend.bases.lock.json` remains the one file the workflow commits to the source branch, when its scheduled run finds a
+base has moved on. Holding the workflow's pins on `gh-pages` instead was considered and rejected:
+
+- The lock file is an input of the build, not an output. It's what each build is pinned to, and the extension's
+  `fluidGitHub.rebuildFromBases` commits it to the source branch deliberately, to rebuild from a base's newer commits.
+- Pins held in two places would need a rule for which wins. A build set off by an ordinary push, reading the source
+  branch's older lock file, would move the bases back from where a scheduled run had moved them on.
+- It doesn't bring back the problem of this report. Nobody edits the lock file by hand, so the workflow's commit of it
+  only ever puts the source branch one commit ahead, which an ordinary pull takes in. It never conflicts. And the
+  commit is rare: only for a site with bases, and only when one has moved on.
+
+## Status
+
+- Done: the template workflow, `packages/wend/workflows/build-site.yml`, keeps its output on `gh-pages` and deploys it.
+  Ponder and edit-in-infusion-review use it, their Pages sources are "GitHub Actions", and `docs/` is ignored. Their
+  first runs succeeded, and a build with ponder's new versions went live in 45s, against 64-70s before - see
+  [`github-pages-to-action.md`](github-pages-to-action.md).
+- Settled: the lock file stays on the source branch, as above.
+- Not needed: a deterministic trace. Local builds no longer reach git, and the trace's `commit` is read by nothing.
+
+## Still to be done
+
+New sites are made by the extension as variants of the site viewed - see section 8 of
+[`site-inheritance.md`](site-inheritance.md). What it needed:
+
+1. Done: `pages-workflow-probe/probe-pages-workflow.sh` showed that a `public_repo` token may enable Pages with
+   `{"build_type": "workflow"}`, and that the first run deploys with the repository's workflow permissions left at
+   `read` - see the results in [`github-pages-to-action.md`](github-pages-to-action.md).
+2. Done: `fluid-project/wend-site-template` holds the template workflow, the packages a variant is built with, a
+   placeholder `wend.site.json` naming no editing, and a `.gitignore` naming `docs/` and `.wend/`, and is ticked
+   "Template repository". Its own run of the workflow skipped the build, as a variant's first run does.

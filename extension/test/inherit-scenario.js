@@ -1,6 +1,6 @@
 "use strict";
 
-// A site which is an overlay of another - a "soft fork" naming the wend test site as its base, a git repository - edited
+// A site which is an overlay of another - a variant naming the wend test site as its base, a git repository - edited
 // through the extension against the mock GitHub: a post it inherits is read from the base and becomes the site's own
 // on its first commit, and once the base moves on, the panel offers to rebuild the site from it.
 // Run with: node extension/test/inherit-scenario.js

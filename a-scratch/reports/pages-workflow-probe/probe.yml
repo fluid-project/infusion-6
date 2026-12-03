@@ -1,0 +1,58 @@
+# The workflow of the throwaway template for probe-pages-workflow.sh - the permissions and steps of wend's
+# workflows/build-site.yml which concern GitHub, without wend: it does nothing on a commit whose wend.site.json names no
+# editing, and otherwise pushes a page to gh-pages and deploys it to Pages
+name: Probe Pages deployment
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      built: ${{ steps.check.outputs.proceed }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check what to do
+        id: check
+        run: |
+          if [ -f wend.site.json ] && grep -q '"editing"' wend.site.json; then
+            echo "proceed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "wend.site.json names no editing - the site is not yet set up"
+          fi
+      - name: Build and commit to gh-pages
+        if: steps.check.outputs.proceed
+        run: |
+          echo "SITE_DIR=$RUNNER_TEMP/site" >> "$GITHUB_ENV"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git worktree add --orphan -b gh-pages "$RUNNER_TEMP/site"
+          echo "<!doctype html><title>Probe</title><p>Deployed from $(git rev-parse --short HEAD)</p>" > "$RUNNER_TEMP/site/index.html"
+          cd "$RUNNER_TEMP/site"
+          git add -A
+          git commit -q -m "Probe build"
+          git push origin gh-pages
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.check.outputs.proceed
+        with:
+          path: ${{ env.SITE_DIR }}
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.built
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deploy
+        uses: actions/deploy-pages@v4

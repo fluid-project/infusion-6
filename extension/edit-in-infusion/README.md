@@ -32,9 +32,10 @@ host up front. See [STORE.md](STORE.md) for publishing to the Chrome Web Store.
 | `js/bridge.js` | Loaded into the page's own world: loads the site's markdown pipeline and its Infusion, as the provenance names them, boots the page's component tree over it, adapting its blocks for editing, and makes the panel |
 | `js/background.js` | Service worker: enlists sites and injects the content scripts on a click; holds claims and the token, away from the page; answers the content script; asks the user to confirm each commit |
 | `confirm.html`, `js/confirm.js` | The window in which the user confirms a commit asked for by a page - its repository, files and change |
+| `variant.html`, `js/variant.js` | The window in which the user names a variant of a site, asked for by a page, and confirms making it |
 | `js/claims.js` | Claims in IndexedDB, on the extension's origin |
 | `popup.html`, `js/popup.js` | The panel opened by a click on the extension's button: connecting a GitHub account, its status, editing the page, and signing out |
-| `js/github.js` | Signing in by GitHub's device flow; reading and compare-and-swap writing of files through GitHub's API |
+| `js/github.js` | Signing in by GitHub's device flow; reading and compare-and-swap writing of files through GitHub's API; making a variant of a site |
 | `icons/` | The extension's icons, from Infusion's logo |
 
 What runs in the page's world beside the bridge is Infusion's, from `src/components/staticEditing/`, which the site's
@@ -53,7 +54,8 @@ Infusion it was built with:
 The panel runs with the page's privileges, as the page's own scripts do, so that any script of the page could ask what
 the panel asks. It therefore asks the content script, by the DOM events `fluid-edit-relay-request` and
 `fluid-edit-relay-reply`, only for what the extension permits - claims and reads on the repository the page names -
-and a commit is made only once the user confirms it in `confirm.html`, which no script of the page can reach. The
+and a commit is made only once the user confirms it in `confirm.html`, and a variant only once the user names and
+confirms it in `variant.html`, neither of which any script of the page can reach. The
 content script must be the extension's own: Manifest V3 runs no code in an extension's own contexts but what it
 packages.
 
@@ -62,3 +64,13 @@ pipeline - in a wend site, wend's `js/markdown.js` and the markdown-it builds it
 `js/fluid-markdown/` - and the bridge loads them, so that a preview is rendered by the code the build renders with.
 Under Manifest V3 the content script can't load them itself: a script element it inserts is held to the extension's
 Content Security Policy, which admits only the extension's files, whereas one the bridge inserts is held to the page's.
+
+## Variants
+
+On a site the user can't commit to, the panel offers to make a *variant* of it - and on any site, from the button in
+its header. A variant is a new site of the user's own, whose base is the site viewed: it inherits all of the site's
+content, layout and configuration, and follows its changes, while holding only what the user changes. The extension
+generates its repository in the user's account from the template `fluid-project/wend-site-template`, which carries the
+workflow building and deploying it, turns on its publishing by GitHub Pages, and commits the files particular to it.
+The panel then watches for it to be published, and links to it. Every step needs only the `public_repo` scope - see
+`a-scratch/reports/site-inheritance.md` in Infusion 6, section 8.

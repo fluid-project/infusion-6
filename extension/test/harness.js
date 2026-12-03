@@ -16,7 +16,9 @@ const harness = {
     extensionDir: path.resolve(__dirname, "../edit-in-infusion"),
     infusionDir: path.resolve(__dirname, "../.."),
     // The site the scenarios edit
-    testSiteDir: path.resolve(__dirname, "../../packages/wend-test-site")
+    testSiteDir: path.resolve(__dirname, "../../packages/wend-test-site"),
+    // The template from which a variant of the site is generated - a stand-in for fluid-project/wend-site-template
+    templateDir: path.resolve(__dirname, "fixtures/wend-site-template")
 };
 
 // Puppeteer is that installed with Infusion, which keeps its captive browser within the checkout - see .puppeteerrc.cjs
@@ -80,6 +82,21 @@ harness.startSite = async function (options = {}) {
     // The site's editing configuration, which wend.site.json names, gives the repository and branch edits are committed to
     const descriptor = JSON.parse(fs.readFileSync(path.join(siteDir, "wend.site.json"), "utf8"));
     const editing = JSON.parse(fs.readFileSync(path.join(siteDir, descriptor.editing), "utf8"));
+    /**
+     * Ready a working tree to be built in the scratch directory, elsewhere than the site - with the packages it is
+     * built with, and the checkout of Infusion named absolutely
+     * @param {String} repoDir - The working tree
+     */
+    const linkPackages = function (repoDir) {
+        // A site with no install of its own, as packages/wend-test-site, is built with Infusion's root node_modules,
+        // where npm links the workspaces @fluid-project/wend and @fluid-project/wend-theme-beautiful
+        if (!fs.existsSync(path.join(repoDir, "node_modules"))) {
+            fs.symlinkSync(path.join(harness.infusionDir, "node_modules"), path.join(repoDir, "node_modules"));
+        }
+        if (!installedInfusion) {
+            fs.writeFileSync(path.join(repoDir, "moduleOverrides.json5"), JSON.stringify([{moduleName: "infusion-6", baseDir: harness.infusionDir}]));
+        }
+    };
     const mock = mockGitHub.create({
         siteDir,
         repo: editing.repo,
@@ -94,20 +111,18 @@ harness.startSite = async function (options = {}) {
         reusePages: process.env.MOCK_GITHUB_REUSE,
         // The scratch repository is elsewhere, so the checkout of Infusion it builds with is named absolutely
         prepare: async repoDir => {
-            // A site with no install of its own, as packages/wend-test-site, is built with Infusion's root node_modules,
-            // where npm links the workspaces @fluid-project/wend and @fluid-project/wend-theme-beautiful
-            if (!fs.existsSync(path.join(repoDir, "node_modules"))) {
-                fs.symlinkSync(path.join(harness.infusionDir, "node_modules"), path.join(repoDir, "node_modules"));
-            }
+            linkPackages(repoDir);
             if (installedInfusion) {
                 console.log("# Building " + siteDir + " with the Infusion installed in its node_modules");
-            } else {
-                fs.writeFileSync(path.join(repoDir, "moduleOverrides.json5"), JSON.stringify([{moduleName: "infusion-6", baseDir: harness.infusionDir}]));
             }
             if (options.prepareRepo) {
                 await options.prepareRepo(repoDir);
             }
-        }
+        },
+        // A variant of the site is generated from the template, and built with the site as its base
+        templates: {"fluid-project/wend-site-template": harness.templateDir},
+        prepareVariant: linkPackages,
+        buildVariant: harness.buildSite
     });
     return mock.start();
 };
@@ -154,9 +169,39 @@ harness.launch = async function (mock) {
     // what it showed
     browser.confirmations = [];
     browser.confirmDecision = true;
+    browser.variantWindows = [];
     browser.on("targetcreated", async target => {
         if (process.env.MOCK_GITHUB_VERBOSE) {
             console.log("  [target] " + target.type() + " " + target.url());
+        }
+        if (target.url().includes("/variant.html")) {
+            // A variant is named, and made, in a window of the extension's own - see fluidVariant in background.js -
+            // answered here as the user would: with the name `variantName` if set, else that suggested, recording what
+            // the window showed
+            const page = await target.page();
+            await page.waitForFunction(() => document.getElementById("name-note").textContent !== "", {timeout: 15000});
+            const shown = () => page.evaluate(() => ({parent: document.getElementById("parent").textContent,
+                owner: document.getElementById("owner").textContent, name: document.getElementById("name").value,
+                title: document.getElementById("title").value, note: document.getElementById("name-note").textContent,
+                makeDisabled: document.getElementById("make").disabled}));
+            const record = {offered: await shown()};
+            browser.variantWindows.push(record);
+            if (browser.variantName) {
+                await page.$eval("#name", (node, value) => {
+                    node.value = value;
+                    node.dispatchEvent(new Event("input"));
+                }, browser.variantName);
+                // The note is cleared as the name is typed, and given again once it is checked
+                await page.waitForFunction(() => document.getElementById("name-note").textContent !== "", {timeout: 15000});
+                record.renamed = await shown();
+            }
+            const closed = new Promise(resolve => page.once("close", () => resolve(true)));
+            if (browser.variantDecision !== false && !(record.renamed && record.renamed.makeDisabled)) {
+                await page.click("#make");
+            } else {
+                await page.click("#decline");
+            }
+            record.closed = await Promise.race([closed, new Promise(resolve => setTimeout(() => resolve(false), 3000))]);
         }
         if (target.url().includes("/confirm.html")) {
             const page = await target.page();
