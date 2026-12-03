@@ -49,6 +49,13 @@ fluid.def("fluid.staticEditor", {
             claimState: "none",
             commitDisabled: true,
             discardDisabled: true,
+            // Where the edits held on the site are, while the source the panel edits holds none - see
+            // fluid.staticEditing.showHeldElsewhere
+            heldElsewhereHidden: true,
+            heldElsewhereText: "",
+            heldElsewhereHref: "",
+            heldElsewhereLinkHidden: true,
+            heldElsewhereLinkText: "",
             framingRowHidden: true,
             configHidden: true,
             newHidden: true,
@@ -111,7 +118,7 @@ fluid.def("fluid.staticEditor", {
     },
     discard: {
         $method: {
-            func: "fluid.staticEditing.discard",
+            func: "fluid.staticEditing.discardAll",
             args: ["{self}.controller"]
         }
     },
@@ -273,12 +280,17 @@ fluid.def("fluid.staticEditor", {
         </div>
         <!-- Beneath what edits the page, never scrolled with it - directly above the bar of "Ask me anything", or the
              panel's foot whilst it is closed. Shown on every page, since Commit reviews every edit held on the site,
-             whether or not the page has a source of its own; Discard discards this page's alone -->
+             whether or not the page has a source of its own, and Discard discards every one - those of other pages once
+             the user confirms. Above them, while the source edited holds no edit, where those held are -->
+        <div class="fluid-edit-held-elsewhere" hidden="@{state.heldElsewhereHidden}">
+            <span>@{state.heldElsewhereText}</span>
+            <a href="@{state.heldElsewhereHref}" hidden="@{state.heldElsewhereLinkHidden}">@{state.heldElsewhereLinkText}</a>
+        </div>
         <div class="fluid-edit-buttons">
             <button class="fluid-edit-commit" disabled="@{state.commitDisabled}" @onclick="{self}.commit()"
                     title="Review and commit the edits held on the site">Commit</button>
             <button class="fluid-edit-discard" disabled="@{state.discardDisabled}" @onclick="{self}.discard()"
-                    title="Discard the edits of this source">Discard edits</button>
+                    title="Discard every edit held on the site">Discard all edits</button>
         </div>
         <!-- The "Ask me anything" panel, popped out from the sparkles at the panel's foot, set off from what is above it
              by a bar sharing the panel's height between them - made once, and thereafter only shown and hidden, keeping
@@ -753,6 +765,27 @@ html[fl-docking-area-mode~="minimized"] > .fl-resize-bar {
 
 .fluid-edit-buttons button {
     cursor: pointer;
+}
+
+/* Where the edits held on the site are, while the source edited holds none */
+.fluid-edit-held-elsewhere {
+    flex: none;
+    font-size: 0.9em;
+    color: #555;
+    margin-bottom: 6px;
+    overflow-wrap: anywhere;
+}
+
+.fluid-edit-held-elsewhere[hidden] {
+    display: none;
+}
+
+.fluid-edit-held-elsewhere a {
+    display: block;
+}
+
+.fluid-edit-held-elsewhere a[hidden] {
+    display: none;
 }
 
 /* Plainly unavailable whilst there is nothing to commit or discard */

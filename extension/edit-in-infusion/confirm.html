@@ -35,6 +35,12 @@
         .claim { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin: 0 0 12px; }
         .claim > label { display: flex; gap: 8px; align-items: baseline; font-weight: 600; cursor: pointer; }
         .claim .claim-path { word-break: break-all; }
+        /* Discard sits at the head of its claim, beside the path */
+        .claim { position: relative; }
+        .claim > label { padding-right: 80px; }
+        .claim .discard { position: absolute; top: 6px; right: 8px; font-weight: 600; font-size: 12.5px; padding: 3px 10px;
+            border: 1px solid #e3b4b8; background: #fff; color: #86181d; }
+        .claim .discard:disabled { opacity: 0.45; cursor: not-allowed; }
         .claim .claim-page { color: var(--muted); font-size: 12.5px; margin: 2px 0 6px 24px; }
         .claim ul { margin: 0 0 6px 24px; }
         .claim .diff { margin: 0; }
@@ -44,7 +50,8 @@
 <body>
     <h1><img src="icons/icon-32.png" alt="" width="24" height="24"> Review commit</h1>
     <p>A page you are editing asks to commit, as you, to GitHub. Every edit held in this browser for the same branch is
-        listed - commit those you choose, together as one commit, and only if they are the edits you made.</p>
+        listed - commit those you choose, together as one commit, and only if they are the edits you made. Discard any you
+        no longer want.</p>
     <dl>
         <dt>Repository</dt><dd id="repo" class="fl-monospace"></dd>
         <dt>Branch</dt><dd id="branch" class="fl-monospace"></dd>

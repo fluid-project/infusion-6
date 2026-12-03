@@ -155,7 +155,11 @@ harness.scenario("Writing a new post from the list, and browsing with the editor
     await list.waitForSelector(".fluid-edit-panel[data-fluid-edit-ready]:not([hidden])", {timeout: 30000});
     await list.waitForFunction(() => !document.querySelector(".fluid-edit-commit").disabled, {timeout: 15000});
     const held = await buttons();
-    expect(held.shown && !held.commit && held.discard, "On the list, Commit is offered for the post's edit, and Discard is not: " + JSON.stringify(held));
+    expect(held.shown && !held.commit && !held.discard, "On the list, Commit and Discard are offered for the post's edit: " + JSON.stringify(held));
+    const elsewhere = await list.$eval(".fluid-edit-held-elsewhere", node => ({hidden: node.hidden, text: node.textContent,
+        href: node.querySelector("a").hidden ? null : node.querySelector("a").href}));
+    expect(!elsewhere.hidden && /content\/[^ ]*\.md/.test(elsewhere.text) && elsewhere.href !== null && new URL(elsewhere.href).pathname !== new URL(list.url()).pathname,
+        "The list's panel says where the edit is held, and links to its page: " + JSON.stringify(elsewhere));
     await list.click(".fluid-edit-commit");
     await list.waitForFunction(() => document.querySelector(".fluid-edit-commit").disabled, {timeout: 30000});
     expect(mock.commits.length === 2, "Committed from the list, and nothing is left to commit: " + mock.commits.length + " commits");

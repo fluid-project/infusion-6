@@ -170,15 +170,21 @@
     };
 
     /**
-     * Read a post held in the browser, not yet published - as `readPage` reads it, but reached at its shadow URL
+     * Read a post held in the browser, not yet published - as `readPage` reads it, but reached at its shadow URL. One
+     * not yet given a title, as a new post begins, is titled `untitledTitle`, so that the lists listing it show a link
+     * to it, rather than an empty one, which can't be seen
      * @param {Object} options - What it is read with, as for `readPage`, `relPath` relative to the content directory
      * @return {PageRecord} The page record, whose `relPermalink` is its shadow URL
      */
     wendPages.readHeld = function (options) {
         const page = wendPages.readPage(options);
         const shadow = wendPages.shadowURL(page.sourcePath);
-        return {...page, relPermalink: shadow, permalink: options.baseURL + shadow, held: true};
+        const title = String(page.title).trim() === "" ? wendPages.untitledTitle : page.title;
+        return {...page, title, relPermalink: shadow, permalink: options.baseURL + shadow, held: true};
     };
+
+    // The title shown of a post held in the browser which has none yet
+    wendPages.untitledTitle = "Untitled post";
 
     /**
      * Read the source a shadow URL's fragment names

@@ -3,7 +3,8 @@
 // The window in which the user confirms a commit asked for by a page being edited - see fluidConfirm in background.js.
 // It is the extension's own page, which no script of the page edited can reach, and lists what may be committed: the
 // claim asked for, and with it every other uncommitted claim on the same branch - each with any further files, and
-// the change to its file's text - of which the user chooses those to commit together, as one commit.
+// the change to its file's text - of which the user chooses those to commit together, as one commit. Any may instead be
+// discarded, there and then.
 
 (function () {
     const request = new URLSearchParams(location.search).get("request");
@@ -84,6 +85,27 @@
     };
 
     /**
+     * Discard one of the claims offered, once the user confirms - it is removed from the browser, and from the window
+     * @param {Element} section - The claim's section of the window
+     * @param {Object} claim - The claim
+     * @return {Promise} Resolves once discarded, or not
+     */
+    const discard = async function (section, claim) {
+        if (window.confirm("Discard the edit of " + claim.path + "? It will be lost.")) {
+            const reply = await chrome.runtime.sendMessage({type: "confirm-discard", request, id: claim.id}).catch(() => null);
+            if (reply && reply.ok && reply.result) {
+                section.remove();
+                updateChosen();
+                if (boxes().length === 0) {
+                    lapse("Every edit was discarded - there is nothing to commit.");
+                }
+            } else {
+                lapse(lapsedMessage);
+            }
+        }
+    };
+
+    /**
      * Fix the window once nothing more can be decided in it - its claims no longer to be chosen, and Commit chosen not
      * offered - leaving Don't commit, as Close, to dismiss it
      * @param {String} message - Why, shown as the window's status
@@ -91,6 +113,9 @@
     const lapse = function (message) {
         boxes().forEach(box => {
             box.disabled = true;
+        });
+        document.querySelectorAll(".claim .discard").forEach(button => {
+            button.disabled = true;
         });
         document.getElementById("approve").disabled = true;
         const decline = document.getElementById("decline");
@@ -152,6 +177,12 @@
         const name = label.appendChild(document.createElement("span"));
         name.className = "claim-path fl-monospace";
         name.textContent = claim.path + (claim.baseSha ? "" : " (a new file)") + (requested ? "" : " - edited elsewhere");
+        const discardButton = section.appendChild(document.createElement("button"));
+        discardButton.className = "discard";
+        discardButton.type = "button";
+        discardButton.textContent = "Discard";
+        discardButton.title = "Discard this edit, rather than commit it";
+        discardButton.addEventListener("click", () => discard(section, claim));
         const page = section.appendChild(document.createElement("div"));
         page.className = "claim-page";
         page.textContent = claim.page ? "From " + claim.page : "";

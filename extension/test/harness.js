@@ -231,6 +231,15 @@ harness.launch = async function (mock) {
                     fluidConfirm.pending = {};
                 });
             }
+            if (browser.confirmDiscard) {
+                // One edit is discarded in the window, its confirmation accepted, before the decision - see confirm.js
+                page.once("dialog", dialog => dialog.accept());
+                await page.$$eval(".claim", (sections, discardPath) => sections.find(section =>
+                    section.querySelector("input").dataset.path === discardPath).querySelector(".discard").click(), browser.confirmDiscard);
+                await page.waitForFunction(discardPath => !Array.from(document.querySelectorAll(".claim input"))
+                    .some(box => box.dataset.path === discardPath), {timeout: 15000}, browser.confirmDiscard);
+                record.afterDiscard = await page.evaluate(() => Array.from(document.querySelectorAll(".claim input")).map(box => box.dataset.path));
+            }
             const closed = new Promise(resolve => page.once("close", () => resolve(true)));
             await page.click(browser.confirmDecision ? "#approve" : "#decline");
             record.closed = await Promise.race([closed, new Promise(resolve => setTimeout(() => resolve(false), 3000))]);

@@ -2,9 +2,9 @@
 
 // Scenario: reviewing every edit held in this browser on committing any one - see fluidConfirm in background.js.
 // Against a mock GitHub hosting the test site (packages/wend-test-site) - see mock-github.js:
-//  1. Edits are held on two sources - the post the panel edits, and another post, edited in the same session
-//  2. Commit, from the post's panel - the extension's window lists both, the post's own first, and committing commits
-//     both, as one commit
+//  1. Edits are held on three sources - the post the panel edits, and two other posts, edited in the same session
+//  2. Commit, from the post's panel - the extension's window lists all three, the post's own first. One is discarded
+//     there, and is gone from the browser, and committing commits the other two, as one commit
 // Run with: node extension/test/commit-review-scenario.js
 
 const fs = require("fs"),
@@ -15,6 +15,7 @@ const mockGitHub = require("./mock-github.js");
 
 const postPath = "post/2025-03-20-ui-as-code/";
 const otherPath = "content/post/second.md";
+const discardedPath = "content/post/hello.md";
 const hashOf = bytes => "sha256-" + crypto.createHash("sha256").update(bytes).digest("hex");
 
 harness.scenario("Reviewing every held edit on committing one", async function ({mock, browser, worker, expect}) {
@@ -34,6 +35,15 @@ harness.scenario("Reviewing every held edit on committing one", async function (
         repo: "fluid-project/wend-test-site", branch: "main", path: otherPath, page: "/post/second/",
         baseHash: hashOf(Buffer.from(text, "utf8")), baseSha: mockGitHub.blobSha(Buffer.from(text, "utf8")),
         text: edited, hash: hashOf(Buffer.from(edited, "utf8")), state: "uncommitted", updated: Date.now()
+    });
+    // The third, to be discarded in the window
+    const helloText = fs.readFileSync(path.join(mock.repoDir, discardedPath), "utf8");
+    const helloEdited = helloText + "\nAn edit to be discarded.\n";
+    // eslint-disable-next-line no-undef
+    await worker.evaluate(claim => fluidClaims.put({...claim, id: fluidClaims.idOf(claim.repo, claim.path)}), {
+        repo: "fluid-project/wend-test-site", branch: "main", path: discardedPath, page: "/post/hello/",
+        baseHash: hashOf(Buffer.from(helloText, "utf8")), baseSha: mockGitHub.blobSha(Buffer.from(helloText, "utf8")),
+        text: helloEdited, hash: hashOf(Buffer.from(helloEdited, "utf8")), state: "uncommitted"
     });
 
     // 1a. Don't commit dismisses the window, committing nothing
@@ -62,12 +72,21 @@ harness.scenario("Reviewing every held edit on committing one", async function (
     "Should the request have lapsed, the window says so, offers nothing more to choose, and Close dismisses it: " +
         JSON.stringify(lapsed && {closed: lapsed.closed, after: lapsed.after, dismissed: lapsed.dismissed}));
 
-    // 2. Commit from the panel - both are reviewed, and committed together
+    // 2. Commit from the panel - all three are reviewed, one is discarded in the window, and the others committed together
+    browser.confirmDiscard = discardedPath;
     await post.click(".fluid-edit-commit");
     await harness.waitForState(post, "committed");
+    browser.confirmDiscard = null;
     const review = browser.confirmations[2];
-    expect(browser.confirmations.length === 3 && JSON.stringify(review.paths) === JSON.stringify([contentPath, otherPath]),
-        "One window reviews both edits, the post's own first: " + JSON.stringify(browser.confirmations));
+    expect(browser.confirmations.length === 3 && review.paths[0] === contentPath &&
+        JSON.stringify(review.paths.slice(1).sort()) === JSON.stringify([otherPath, discardedPath].sort()),
+    "One window reviews every edit, the post's own first: " + JSON.stringify(browser.confirmations));
+    expect(JSON.stringify(review.afterDiscard) === JSON.stringify([contentPath, otherPath]),
+        "Discard in the window takes its edit from those reviewed: " + JSON.stringify(review.afterDiscard));
+    // eslint-disable-next-line no-undef
+    const discarded = await worker.evaluate(id => fluidClaims.get(id), "fluid-project/wend-test-site:" + discardedPath);
+    expect(!discarded && fs.readFileSync(path.join(mock.repoDir, discardedPath), "utf8") === helloText,
+        "The edit discarded in the window is gone from the browser, and is not committed: " + JSON.stringify(discarded));
     expect(review.diff.includes("An edit of this post.") && review.diff.includes("An edit of the other post."), "Each edit's change is shown");
     const layout = review.layout;
     expect(layout.claimsScroll && !layout.bodyScrolls && layout.buttonsInView,

@@ -1004,8 +1004,12 @@ const fluidStaticEditingScope = function (fluid) {
         const claim = fluid.staticEditing.allClaims(edit).find(one => one.id === removal.id);
         if (claim && removal.reason === "published") {
             fluid.staticEditing.reloadPublished(edit);
-        } else if (claim) {
-            await fluid.staticEditing.showClaimOf(edit, claim.path, null);
+        } else {
+            if (claim) {
+                await fluid.staticEditing.showClaimOf(edit, claim.path, null);
+            }
+            // Whether anything is left to commit or discard, and where, may have changed with it
+            await fluid.staticEditing.refreshClaims(edit);
         }
     };
 
@@ -1512,6 +1516,8 @@ const fluidStaticEditingScope = function (fluid) {
         edit.widgets = widgets;
         edit.widgetClaims = claims || [];
         edit.state.commitDisabled = !fluid.staticEditing.commitCandidate(edit);
+        edit.state.discardDisabled = fluid.staticEditing.discardable(edit).length === 0;
+        fluid.staticEditing.showHeldElsewhere(edit);
         edit.state.widgetLayers = topLevel.map(widget => ({layer: widget.layer, note: widget.held ? "held in this browser" : widget.inherited ? "from a base" : ""}));
         // Offered too in completing the `fluid-layers` of a widget's element typed into the source - see fluid-sourceView.vue
         if (edit.site) {
@@ -3462,12 +3468,14 @@ const fluidStaticEditingScope = function (fluid) {
             claimState: state || "none",
             // Any Commit reviews every uncommitted edit of the repository, so is offered while any is held
             commitDisabled: !fluid.staticEditing.commitCandidate(edit),
-            discardDisabled: !state,
+            // Discard, as Commit, acts on every edit held on the site, so is offered while any is held
+            discardDisabled: fluid.staticEditing.discardable(edit).length === 0,
             stateText: !edit.targetPath ? "" : state ? fluid.staticEditing.stateLabels[state] : "No edits"
         });
         if (claim && claim.message) {
             fluid.staticEditing.setStatus(edit, claim.message);
         }
+        fluid.staticEditing.showHeldElsewhere(edit);
         fluid.staticEditing.showListHead(edit);
         fluid.staticEditing.openTab(edit, edit.targetPath);
         // What claims hold may have changed, and with it the site's widgets
@@ -3540,22 +3548,23 @@ const fluidStaticEditingScope = function (fluid) {
         try {
             await fluid.staticEditing.flushInput(edit);
             const candidate = fluid.staticEditing.commitCandidate(edit);
+            // The claim asked for is gone if it was discarded in the window reviewing the commit
             const claim = await fluid.staticEditing.send(edit, {type: "claim-commit", id: candidate.id});
             // A claim of another page is shown there, not here
-            if (fluid.staticEditing.allClaims(edit).some(one => one.id === claim.id)) {
+            if (claim && fluid.staticEditing.allClaims(edit).some(one => one.id === claim.id)) {
                 await fluid.staticEditing.showClaimOf(edit, claim.path, claim);
             }
-            // Others of this page may have been committed with it, e.g. the framing's
-            for (const other of fluid.staticEditing.allClaims(edit).filter(one => one.id !== claim.id)) {
+            // Others of this page may have been committed with it, e.g. the framing's, or discarded in the window
+            for (const other of fluid.staticEditing.allClaims(edit).filter(one => !claim || one.id !== claim.id)) {
                 const fresh = await fluid.staticEditing.send(edit, {type: "claim-get", repo: other.repo, path: other.path});
                 await fluid.staticEditing.showClaimOf(edit, other.path, fresh || null);
             }
-            if (claim.state === "committed") {
+            if (claim && claim.state === "committed") {
                 // Their edits committed, the tabs opened to make them are closed
                 await fluid.staticEditing.closeOtherTabs(edit);
                 fluid.staticEditing.showHistory(edit);
             }
-            fluid.staticEditing.setStatus(edit, claim.state === "committed" ? "Committed as " + claim.commitSha.substring(0, 7) : claim.message || "");
+            fluid.staticEditing.setStatus(edit, !claim ? "The edit was discarded" : claim.state === "committed" ? "Committed as " + claim.commitSha.substring(0, 7) : claim.message || "");
         } catch (error) {
             fluid.staticEditing.setError(edit, error);
         }
@@ -3572,6 +3581,94 @@ const fluidStaticEditingScope = function (fluid) {
     fluid.staticEditing.refreshClaims = function (edit) {
         clearTimeout(edit.widgetsTimer);
         return fluid.staticEditing.refreshWidgets(edit).catch(error => console.error("Edit in Infusion: the site's claims can't be listed", error));
+    };
+
+    /**
+     * The claims held on the site which may be discarded - those not yet committed, or in conflict - of any page
+     * @param {Object} edit - The controller
+     * @return {Claim[]} The claims, that of the source the panel edits first, should it hold one
+     */
+    fluid.staticEditing.discardable = function (edit) {
+        const own = edit.targetPath ? fluid.staticEditing.claimOf(edit, edit.targetPath) : null;
+        const held = [...fluid.staticEditing.allClaims(edit), ...(edit.widgetClaims || [])];
+        const togo = [];
+        held.filter(claim => claim.state === "uncommitted" || claim.state === "conflict").forEach(claim => {
+            if (!togo.some(one => one.id === claim.id)) {
+                togo.push(claim);
+            }
+        });
+        return own ? [...togo.filter(claim => claim.id === own.id), ...togo.filter(claim => claim.id !== own.id)] : togo;
+    };
+
+    /**
+     * Where a claim's edit is made - the page it was made from, or, for a new post, its shadow URL - as a URL
+     * @param {Object} edit - The controller
+     * @param {Claim} claim - The claim
+     * @return {String|null} The URL, or null if it is not known
+     */
+    fluid.staticEditing.claimHref = function (edit, claim) {
+        const newPost = !claim.baseSha && !claim.baseHash && claim.path.startsWith("content/") && claim.path.endsWith(".md") && window.wendPages;
+        const sitePath = newPost ? window.wendPages.shadowURL(claim.path) : claim.page;
+        let togo = null;
+        if (sitePath) {
+            const [pagePath, hash] = sitePath.split("#");
+            togo = new URL(fluid.sourceView.relativePath(edit.provenance.page, pagePath), location.href).href + (hash ? "#" + hash : "");
+        }
+        return togo;
+    };
+
+    /**
+     * Show in the panel where the edits held on the site are, should the source the panel edits hold none of them - so
+     * that while Commit and Discard are offered, what they would act on can be found, e.g. a new post, from its section's
+     * list reached without its shadow URL
+     * @param {Object} edit - The controller
+     */
+    fluid.staticEditing.showHeldElsewhere = function (edit) {
+        const own = edit.targetPath ? fluid.staticEditing.claimOf(edit, edit.targetPath) : null;
+        const elsewhere = own ? [] : fluid.staticEditing.discardable(edit);
+        const first = elsewhere[0];
+        const href = first ? fluid.staticEditing.claimHref(edit, first) : null;
+        Object.assign(edit.state, {
+            heldElsewhereHidden: elsewhere.length === 0,
+            heldElsewhereText: elsewhere.length === 0 ? "" : "Edits held on " + elsewhere.length + " other source" +
+                (elsewhere.length === 1 ? "" : "s") + ": " + elsewhere.map(claim => claim.path).join(", "),
+            heldElsewhereHref: href || "",
+            heldElsewhereLinkHidden: !href || href === location.href,
+            heldElsewhereLinkText: first ? "Go to " + first.path : ""
+        });
+    };
+
+    /**
+     * Discard every edit held on the site - as Commit reviews every one. Those of other sources than the one the panel
+     * edits are discarded only once the user confirms, as they may not be in view
+     * @param {Object} edit - The controller
+     * @return {Promise} Resolves once discarded, or not
+     */
+    fluid.staticEditing.discardAll = async function (edit) {
+        await fluid.staticEditing.refreshClaims(edit);
+        const claims = fluid.staticEditing.discardable(edit);
+        const own = edit.targetPath ? fluid.staticEditing.claimOf(edit, edit.targetPath) : null;
+        const others = claims.filter(claim => !own || claim.id !== own.id);
+        const confirmed = others.length === 0 || window.confirm("Discard every edit held on the site? Edits of these will be lost:\n\n" +
+            claims.map(claim => claim.path).join("\n"));
+        if (confirmed) {
+            try {
+                if (own && claims.some(claim => claim.id === own.id)) {
+                    await fluid.staticEditing.discard(edit);
+                }
+                for (const claim of others) {
+                    await fluid.staticEditing.send(edit, {type: "claim-remove", id: claim.id, reason: "discarded"});
+                    // Shown gone, as one discarded by another page is
+                    if (fluid.staticEditing.allClaims(edit).some(one => one.id === claim.id)) {
+                        await fluid.staticEditing.showClaimOf(edit, claim.path, null);
+                    }
+                }
+                fluid.staticEditing.setStatus(edit, claims.length === 1 ? "The edit was discarded" : claims.length + " edits were discarded");
+            } catch (error) {
+                fluid.staticEditing.setError(edit, error);
+            }
+            await fluid.staticEditing.refreshClaims(edit);
+        }
     };
 
     /**

@@ -79,6 +79,12 @@ harness.scenario("Editing a post written at its shadow URL, in place and in its 
     await list.click(".fluid-edit-new-post");
     await list.waitForFunction(() => /^#fluid-shadow=/.test(location.hash), {timeout: 15000});
     await list.waitForSelector(".fluid-edit-new:not([hidden])", {timeout: 15000});
+    // Until it is given one, the post is shown with a title standing for it, rather than an empty one, which can't be seen
+    const untitled = await list.waitForFunction(() => [...document.querySelectorAll("h1, h2, h3, a")]
+        .some(node => !node.closest("[data-fluid-edit-ui], .fluid-edit-panel") && node.textContent.trim().startsWith("Untitled post")), {timeout: 15000})
+        .then(() => true, () => false);
+    const headings = await list.$$eval("h1, h2, a.post-preview, .post-preview h2", nodes => nodes.map(node => node.textContent.trim()).filter(text => text));
+    expect(untitled, "A new post not yet titled is shown as \"Untitled post\": " + JSON.stringify(headings));
     await list.type(".fluid-edit-new-title", "Editing here");
     await list.waitForFunction(() => location.hash.endsWith("-editing-here.md"), {timeout: 15000});
     expect(true, "A new post is written at its shadow URL");

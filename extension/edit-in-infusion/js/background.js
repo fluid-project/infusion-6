@@ -270,6 +270,19 @@ const handlers = {
         }
         return awaited;
     },
+    // The user discarded one of the claims a window reviewing a commit offers - it is removed, every page told, as a
+    // page discarding it tells them, and it is no longer offered. `true` if it was offered, and so discarded
+    "confirm-discard": async (message, sender) => {
+        const pending = fromExtensionPage(sender) ? fluidConfirm.pending[message.request] : undefined;
+        const offered = !!pending && pending.claims.some(claim => claim.id === String(message.id));
+        if (offered) {
+            const id = String(message.id);
+            await fluidClaims.remove(id);
+            pending.claims = pending.claims.filter(claim => claim.id !== id);
+            fluidEditBackground.tellRemoved({id, reason: "discarded"}, sender);
+        }
+        return offered;
+    },
     // A window reviewing a commit is still open - the message itself keeps the service worker running while the user
     // reviews, since an idle one is stopped after 30s, losing the request it awaits. `true` if it is still awaited
     "confirm-alive": (message, sender) => fromExtensionPage(sender) && !!fluidConfirm.pending[message.request],
