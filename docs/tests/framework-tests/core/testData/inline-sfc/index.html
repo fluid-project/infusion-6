@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <title>A Single File Component held inline</title>
+        <!-- A page which is a single file, as a document of social.wiki must be, holding its SFC inline in a <fluid-sfc>
+             rather than importing it - see fluid.acquireInlineSFCs, and "An SFC held inline in a <fluid-sfc> renders" in
+             FluidViewSFCTests.js. The page's own layer derives from the inline SFC's layer, as for an imported one -->
+        <script src="../../../../../src/framework/core/js/FluidBoot.js"></script>
+        <fluid-sfc layer="fluid.tests.inlineCounter"><template>
+            <script>
+                "use strict";
+                // Records that the SFC's script was run once, and not as the page was parsed
+                window.inlineSFCRuns = (window.inlineSFCRuns || 0) + 1;
+                fluid.def("fluid.tests.inlineCounter", {
+                    count: 1,
+                    caption: "Counted",
+                    increment: {
+                        $method: {
+                            func: self => self.count++,
+                            args: "{self}"
+                        }
+                    }
+                });
+            </script>
+            <template>
+                <div class="inline-sfc-rendered">
+                    <span class="inline-sfc-caption">@{caption} @{count}</span>
+                    <button class="inline-sfc-button" @onclick="{self}.increment()">+1</button>
+                </div>
+            </template>
+            <style>
+                .inline-sfc-caption {
+                    color: rgb(0, 128, 0);
+                }
+            </style>
+        </template></fluid-sfc>
+        <script>
+            "use strict";
+            fluid.def("fluid.tests.inlineCounterPage", {
+                $layers: "fluid.tests.inlineCounter",
+                caption: "Clicked"
+            });
+        </script>
+    </head>
+    <body>
+        <div fluid-layers="fluid.tests.inlineCounterPage"></div>
+    </body>
+</html>

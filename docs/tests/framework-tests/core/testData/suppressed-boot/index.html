@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <title>A document whose boot is suppressed</title>
+        <!-- A page which sets fluidSuppressBoot before Infusion loads, as a social.wiki document opened directly does at
+             the top level - Infusion loads, but neither acquires the page's inline SFC nor instantiates its element. See
+             "A document is not booted where fluidSuppressBoot is set" in FluidViewSFCTests.js -->
+        <script>
+            "use strict";
+            window.fluidSuppressBoot = true;
+        </script>
+        <script src="../../../../../src/framework/core/js/FluidBoot.js"></script>
+        <fluid-sfc layer="fluid.tests.suppressedCounter"><template>
+            <script>
+                "use strict";
+                fluid.def("fluid.tests.suppressedCounter", {
+                    caption: "Booted"
+                });
+            </script>
+            <template>
+                <div class="suppressed-rendered">@{caption}</div>
+            </template>
+        </template></fluid-sfc>
+    </head>
+    <body>
+        <div fluid-layers="fluid.tests.suppressedCounter"></div>
+    </body>
+</html>
