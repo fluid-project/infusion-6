@@ -17,6 +17,19 @@
   - Begin all node.js files with `"use strict";`. ESLint 10 reports `/* eslint-env */` comments as errors - a file's
     environment, e.g. node's globals, is given by its pattern in `eslint.config.js`, so list a new node file there
 
+## Layer definitions
+ - The definition passed to `fluid.def()` must bind to nothing in an outer scope, so that it could be carried to another
+   environment and mean the same there. Outside function bodies it holds only literals, references and function
+   expressions - no call expressions, e.g. `materials: readMaterials()`, and no `new`. Every name it uses, within its
+   functions too, is a global name, e.g. `fluid.tests.todos`, never a variable declared outside the definition. State
+   gathered from the environment is acquired after creation, e.g. by a `$compute` or `$bindable`
+ - The material of a layer's definition is frozen once defined (`fluid.freezeLayerMaterial`), and is mat-forming: read
+   through a proxy, including as the argument of a computation, effect or method, a write within it, e.g.
+   `that.list.push(item)`, is applied to the component as an immutable update of the member, never to the definition.
+   Never mutate material reached by an escape hatch - `fluid.unwrapProxy`, or `fluid.def(name)` read back. A test logging
+   what effects see keeps its log outside the component - see a-scratch/reports/nested-writes-to-plain-material.md and
+   a-scratch/reports/linting-considerations.md
+
 ## Testing instructions
  - Run npm test in node to run virtually all view tests
  - A couple of view-specific tests (e.g. verifying that CSS rules have applied) require running in a real browser - run

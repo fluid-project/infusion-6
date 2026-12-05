@@ -1,0 +1,76 @@
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="ptf-boundary-h9s37lgngu"
+
+This is a Potentia Transmission Format (PTF) document holding tldraw
+shapes together with the layers and potentia of the Infusion components
+they host.
+--ptf-boundary-h9s37lgngu
+Content-Type: multipart/mixed; boundary="ptf-boundary-c69luta1z5"
+Content-Disposition: attachment; filename="shape:5qqLTxUDB7oPAlAHDE46k"
+Content-Description: component
+
+--ptf-boundary-c69luta1z5
+Content-Type: text/x-vue; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+Content-Disposition: attachment; filename="fluid.demos.colourBox"
+Content-Description: layer
+
+<script>
+"use strict";
+
+fluid.def("fluid.demos.colourBox", {
+=20   $layers: "fluid.topLevelWidget",
+=20   state: {
+=20       $reactiveRoot: {
+=20           colour: "#9e9e9e"
+=20       }
+=20   },
+=20   setColour: {
+=20       $method: {
+=20           func: (state, colour) =3D> {
+=20               state.colour =3D colour;
+=20           },
+=20           args: ["{self}.state", "{0}:colour"]
+=20       }
+=20   }
+});
+</script>
+
+<template>
+=20   <div class=3D"colourbox">
+=20       <div class=3D"colourbox-swatch" style=3D"background-color: @{=
+state.colour}"></div>
+=20       <button class=3D"colourbox-button colourbox-red" @onclick=
+=3D"{self}.setColour(#e53935)">Red</button>
+=20   </div>
+</template>
+
+<style>
+=2Ecolourbox-red {
+=20   background-color: #e53935;
+}
+</style>
+
+--ptf-boundary-c69luta1z5
+Content-Type: application/json; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+Content-Disposition: attachment; filename="/"
+Content-Description: potentia
+
+{
+=20   "$layers": [
+=20       "fluid.demos.colourBox"
+=20   ],
+=20   "view": {
+=20       "$component": {
+=20           "shape": {
+=20               "x": 200,
+=20               "y": 340,
+=20               "w": 280,
+=20               "h": 220
+=20           }
+=20       }
+=20   }
+}
+--ptf-boundary-c69luta1z5--
+--ptf-boundary-h9s37lgngu--

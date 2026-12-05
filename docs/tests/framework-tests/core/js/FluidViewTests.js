@@ -1352,8 +1352,8 @@ QUnit.test("Cross-injected views - FLUID-7020", function (assert) {
 
     that.view1.destroy();
     fluid.cell.stabilize();
-    assert.ok(fluid.isUnavailable(that.view), "Outer component's view is unavailable once the first component is destroyed");
-    assert.ok(fluid.isUnavailable(that.view2.view), "Second component's view is unavailable once the first component is destroyed");
+    assert.unavailableRead(() => that.view, "Outer component's view is unavailable once the first component is destroyed");
+    assert.unavailableRead(() => that.view2.view, "Second component's view is unavailable once the first component is destroyed");
     assert.undefined(fluid.viewShadowFor(shadow), "Outer component no longer has a view subcomponent");
     assert.undefined(fluid.viewShadowFor(view2Shadow), "Second component no longer has a view subcomponent");
     that.destroy();
@@ -1844,6 +1844,242 @@ QUnit.test("Element-level conditionals with @if and @else", function (assert) {
     that.destroy();
 });
 
+fluid.def("fluid.tests.ifHandlers", {
+    $layers: "fluid.component",
+    shown: true,
+    hits: 0,
+    text: "",
+    hit: "$method:fluid.tests.ifHandlers.hit({self})",
+    view: {
+        $component: {
+            $layers: "fluid.templateViewComponent",
+            template: `<div>
+                <button @if="shown" class="conditional" @onclick="{self}.hit()">Hit</button>
+                <button class="plain" @onclick="{self}.hit()">Hit</button>
+                <form @if="shown" class="form"><input class="text" value="@{text}"></form>
+            </div>`
+        }
+    }
+});
+
+fluid.tests.ifHandlers.hit = self => self.hits++;
+
+QUnit.test("An element bearing @if keeps its event handlers, and its descendants their live bindings", function (assert) {
+    // A regression guard for the guestbook form of the social.wiki proof of concept (a-scratch/social.wiki), whose
+    // submit handler, borne by the element bearing @if, was never bound - its markup, passed to the block rendering it
+    // as configuration, was expanded, resolving the handler "{self}.hit()" as a reference - and which lost its bindings
+    // once the first keystroke had made the input's member live, turning over the component
+    const container = qs(".container");
+    const that = fluid.tests.ifHandlers({container});
+    fluid.cell.stabilize();
+    qs(".conditional", container).click();
+    fluid.cell.stabilize();
+    assert.equal(that.hits, 1, "The handler of the element bearing @if is bound");
+    const input = qs(".text", container);
+    ["a", "ab", "abc"].forEach(value => {
+        input.value = value;
+        input.dispatchEvent(new Event("input", {bubbles: true}));
+        fluid.cell.stabilize();
+        assert.equal(that.text, value, `The input's value ${value} is written back`);
+    });
+    that.text = "reset";
+    fluid.cell.stabilize();
+    assert.equal(qs(".text", container).value, "reset", "The model's value is written to the input");
+    // The first write to text, above, made it live, remerging the component and turning over its instance - its
+    // elements are reused, and must be bound afresh
+    qs(".conditional", container).click();
+    fluid.cell.stabilize();
+    assert.equal(that.hits, 2, "The handler of the element bearing @if is bound once the component has turned over");
+    qs(".plain", container).click();
+    fluid.cell.stabilize();
+    assert.equal(that.hits, 3, "The handler of an unconditional element is bound once the component has turned over");
+    const reused = qs(".text", container);
+    reused.value = "after";
+    reused.dispatchEvent(new Event("input", {bubbles: true}));
+    fluid.cell.stabilize();
+    assert.equal(that.text, "after", "The input's value is written back once the component has turned over");
+    that.destroy();
+});
+
+fluid.def("fluid.tests.asyncConditionTurnover", {
+    $layers: "fluid.component",
+    hits: 0,
+    text: "",
+    label: "Ready",
+    // A record holding a reference, as a declarative Graffiti query does in the social.wiki proof of concept
+    query: {channels: ["a"], label: "{self}.label"},
+    // Pending, after each turnover, until a later turn - as a query whose results arrive from I/O
+    ready: "$compute:fluid.tests.asyncConditionTurnover.later({self}.query)",
+    hit: "$method:fluid.tests.ifHandlers.hit({self})",
+    view: {
+        $component: {
+            $layers: "fluid.templateViewComponent",
+            template: `<div>
+                <p @if="ready" class="ready">Ready</p>
+                <button class="plain" @onclick="{self}.hit()">Hit</button>
+                <input class="text" value="@{text}">
+            </div>`
+        }
+    }
+});
+
+// An unbounded stream, as a query whose results arrive from I/O and which then waits for changes to them. It reads the
+// record it is given only once it is pulled, as sw.graffiti.query does
+fluid.tests.asyncConditionTurnover.later = async function* (query) {
+    JSON.parse(JSON.stringify(query));
+    await new Promise(resolve => setTimeout(resolve, 10));
+    yield true;
+    await new Promise(() => {});
+};
+
+/**
+ * Wait until a function returns a truthy value, or a time has passed
+ * @param {Function} func - The function
+ * @param {Number} timeout - The time allowed, in ms
+ * @return {Promise<Any>} Its last value
+ */
+fluid.tests.waitFor = async function (func, timeout) {
+    const deadline = Date.now() + timeout;
+    let value = func();
+    while (!value && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 10));
+        value = func();
+    }
+    return value;
+};
+
+QUnit.test("A view re-renders after turnover once a condition computed asynchronously is available", async function (assert) {
+    // A regression guard for the social.wiki proof of concept (a-scratch/social.wiki), whose page, once the first write
+    // to one of its members had remerged it, lost every binding of its markup. After turnover, the member computed
+    // asynchronously, a Graffiti query, was pending, and resolved to the value it had held before. This early cutoff
+    // spared the computations downstream of it from running again - but the condition of an element bearing @if, a free
+    // computation, had been run with the pending value itself, taking it as false, and so kept false, and the view was
+    // never rendered afresh over its reused elements
+    const container = qs(".container");
+    const that = fluid.tests.asyncConditionTurnover({container});
+    await fluid.cell.settle();
+    assert.ok(qs(".ready", container), "Once the graph settles, the condition computed asynchronously holds");
+    const input = qs(".text", container);
+    input.value = "a";
+    input.dispatchEvent(new Event("input", {bubbles: true}));
+    fluid.cell.stabilize();
+    assert.equal(that.text, "a", "The first write to text is made, remerging the component");
+    // At once, whilst the condition is pending after turnover - the elements must already be bound to the new template's
+    // effects, since the old template's were disposed as it was activated
+    assert.unavailableRead(() => that.ready, "The condition's value is pending after turnover");
+    input.value = "ab";
+    input.dispatchEvent(new Event("input", {bubbles: true}));
+    fluid.cell.stabilize();
+    assert.equal(that.text, "ab", "Input made whilst the condition is pending after turnover is written back");
+    assert.ok(await fluid.tests.waitFor(() => qs(".ready", container)?.isConnected, 2000), "The condition holds again after turnover");
+    qs(".plain", container).click();
+    fluid.cell.stabilize();
+    assert.equal(that.hits, 1, "The button's handler is bound once the component has turned over");
+    // The first write to hits turned the component over again - wait for the condition to be computed afresh
+    assert.ok(await fluid.tests.waitFor(() => fluid.peekMember(that, "ready") === true && qs(".ready", container)?.isConnected, 2000),
+        "The condition holds again after a second turnover");
+    input.value = "abc";
+    input.dispatchEvent(new Event("input", {bubbles: true}));
+    fluid.cell.stabilize();
+    assert.equal(that.text, "abc", "The input's value is written back once the component has turned over");
+    that.destroy();
+});
+
+fluid.def("fluid.tests.pendingIf", {
+    $layers: "fluid.component",
+    source: 1,
+    // Pending until the test resolves it - true for an odd source, false for an even one
+    flag: "$compute:fluid.tests.pendingIf.delayed({self}.source)",
+    view: {
+        $component: {
+            $layers: "fluid.templateViewComponent",
+            template: `<div>
+                <p @if="flag" class="shown">Shown</p>
+                <p @else class="alternative">Alternative</p>
+                <span class="end">end</span>
+            </div>`
+        }
+    }
+});
+
+// The resolvers of the values pending, in order
+fluid.tests.pendingIf.resolvers = [];
+
+fluid.tests.pendingIf.delayed = source => new Promise(resolve => fluid.tests.pendingIf.resolvers.push(() => resolve(source % 2 === 1)));
+
+/**
+ * Resolve every value pending for fluid.tests.pendingIf, and wait for the graph to settle
+ * @return {Promise} A promise which resolves once the values have propagated
+ */
+fluid.tests.pendingIf.resolveAll = async function () {
+    fluid.tests.pendingIf.resolvers.splice(0).forEach(resolve => resolve());
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await fluid.cell.settle();
+};
+
+QUnit.test("An element bearing @if is left as it stands whilst its condition is unavailable", async function (assert) {
+    // An unavailable condition short-circuits, rather than being taken as false - see fluid.parseBlockCondition
+    const container = qs(".container");
+    const that = fluid.tests.pendingIf({container});
+    fluid.cell.stabilize();
+    assert.deepEqual(fluid.tests.childSummary(container), ["span.end"], "Whilst the condition is first pending, neither @if nor @else is rendered");
+    await fluid.tests.pendingIf.resolveAll();
+    assert.deepEqual(fluid.tests.childSummary(container), ["p.shown", "span.end"], "Once the condition holds, @if is rendered");
+    const shown = qs(".shown", container);
+    that.source = 2;
+    fluid.cell.stabilize();
+    assert.unavailableRead(() => that.flag, "The condition is unavailable once more");
+    assert.deepEqual(fluid.tests.childSummary(container), ["p.shown", "span.end"], "Whilst pending, @if is left rendered and @else is not rendered");
+    assert.equal(qs(".shown", container), shown, "The element left rendered is undisturbed");
+    await fluid.tests.pendingIf.resolveAll();
+    assert.deepEqual(fluid.tests.childSummary(container), ["p.alternative", "span.end"], "Once the condition fails, @else replaces @if");
+    that.source = 3;
+    fluid.cell.stabilize();
+    assert.deepEqual(fluid.tests.childSummary(container), ["p.alternative", "span.end"], "Whilst pending again, @else is left rendered");
+    await fluid.tests.pendingIf.resolveAll();
+    assert.deepEqual(fluid.tests.childSummary(container), ["p.shown", "span.end"], "Once the condition holds again, @if replaces @else");
+    that.destroy();
+});
+
+// A two-way binding to a lens, or to a path within one, writes through it, by its backward arc
+
+fluid.def("fluid.tests.lensBinding", {
+    $layers: "fluid.component",
+    store: {$reactiveRoot: {person: {NAME: "ADA"}}},
+    person: {
+        $lens: {
+            source: "{self}.store",
+            path: "person",
+            forward: "fluid.tests.lensBinding.forward({0})",
+            backward: "fluid.tests.lensBinding.backward({0})"
+        }
+    },
+    view: {
+        $component: {
+            $layers: "fluid.templateViewComponent",
+            template: `<div><input class="name" value="@{person.name}"></div>`
+        }
+    }
+});
+
+// The lens shows the name in lower case, and writes it back in upper case
+fluid.tests.lensBinding.forward = person => ({name: person.NAME.toLowerCase()});
+fluid.tests.lensBinding.backward = person => ({NAME: person.name.toUpperCase()});
+
+QUnit.test("A two-way binding to a path within a lens writes through the lens", function (assert) {
+    const container = qs(".container");
+    const that = fluid.tests.lensBinding({container});
+    fluid.cell.stabilize();
+    const input = qs(".name", container);
+    assert.equal(input.value, "ada", "The input shows the lens's value");
+    input.value = "grace";
+    input.dispatchEvent(new Event("input", {bubbles: true}));
+    fluid.cell.stabilize();
+    assert.deepEqual(fluid.peekMember(that, "store"), {person: {NAME: "GRACE"}}, "The input's value is written to the lens's source by its backward arc");
+    assert.equal(qs(".name", container).value, "grace", "The input shows the value as the lens shows it");
+    that.destroy();
+});
+
 fluid.def("fluid.tests.removableSlot", {
     $layers: ["fluid.component", "{self}.extraLayers"],
     extraLayers: [],
@@ -2103,7 +2339,7 @@ QUnit.test("An output document view on the client renders only into its own docu
 
     const that = fluid.tests.hostedOutputPage();
     fluid.cell.stabilize();
-    assert.ok(fluid.isUnavailable(that.view.container), "View of output document elsewhere has no container");
+    assert.unavailableRead(() => that.view.container, "View of output document elsewhere has no container");
     assert.notOk(document.querySelector("h1")?.textContent === "Elsewhere", "Nothing rendered into this document");
     that.destroy();
 });

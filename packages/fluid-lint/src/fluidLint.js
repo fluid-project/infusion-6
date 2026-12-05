@@ -36,7 +36,7 @@ export const componentDirectives = new Set([...recordDirectives, "$for", "$if"])
 // The directives written as the single key of a member's record, e.g. `area: {$compute: {...}}`, with the keys each
 // accepts in its full form - `null` for one whose content is not a record of fixed keys
 export const memberDirectives = {
-    $compute: ["func", "args", "equiv"],
+    $compute: ["func", "args", "equiv", "isFree"],
     $effect: ["func", "args", "includeSource", "excludeSource", "debounce", "source", "namespace", "priority"],
     $method: ["func", "args"],
     $lens: ["source", "path", "forward", "backward"],

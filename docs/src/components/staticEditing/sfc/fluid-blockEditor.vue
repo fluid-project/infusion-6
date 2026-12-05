@@ -12,7 +12,7 @@
 // (fluid.blockEditor.liveDelay), and when they leave it or format it from the toolbar, its DOM is serialised back to
 // markdown and spliced into the source in place of its lines alone, so that every other block's source is kept as
 // written - see fluid.blockEditor.commitLive. The source is then announced, as the event
-// "fluid-block-edit-source" on the document, to the extension, which holds it as the claim and renders it as for any
+// "fluid-block-edit-source", dispatched from the container and bubbling to the document, to the extension, which holds it as the claim and renders it as for any
 // edit of the source - so that what is shown is always the site's own rendering of the markdown.
 // The serialiser is loaded beforehand by the bridge, as the global fluid.markdownSerializer.
 //
@@ -34,6 +34,20 @@ fluid.def("fluid.blockEditor", {
     blocks: "$compute:fluid.blockEditor.segment({self}.editSource, {self}.renderer)",
     bindBlocks: "$effect:fluid.blockEditor.bind({self}, {self}.view.renderedContainer, {self}.editedHtml, {self}.blocks, {self}.blockEditing)"
 });
+
+/**
+ * Announce an edit of a container, as an event dispatched from the container, bubbling - so that a host listening on
+ * the document, as the extension does, hears every container's, and one listening on a container, e.g. a page holding
+ * several, hears its own alone. Its detail is JSON, as the extension's bridge reads it across worlds. A container no
+ * longer in the document announces on the document itself
+ * @param {Object} record - The container's record
+ * @param {String} type - The event's type, e.g. "fluid-block-edit-source"
+ * @param {Object} detail - What is announced
+ */
+fluid.blockEditor.announce = function (record, type, detail) {
+    const target = record.container && record.container.isConnected ? record.container : document;
+    target.dispatchEvent(new CustomEvent(type, {detail: JSON.stringify(detail), bubbles: true}));
+};
 
 // What is held of each container being edited, keyed by the container - its component, its blocks, the elements
 // rendering them, the source, and where to restore focus once the source is next rendered
@@ -64,6 +78,18 @@ fluid.blockEditor.segment = function (source, rendererName) {
             endLine: block.endLine === null ? null : block.endLine + offset}));
     }
     return togo;
+};
+
+/**
+ * The convention of the markdown which the site's pipeline reads, as the serialiser is to write it - see
+ * SerializerOptions in fluid-markdownSerializer.js. A pipeline which reads each newline within a paragraph as a line
+ * break, as markdown-it's option `breaks` does, declares `breaks: true`, e.g. the pipeline of a social.wiki profile's
+ * bio. Wend's pipeline declares nothing, and is read by CommonMark's convention
+ * @param {String} rendererName - The name of the global holding the site's markdown pipeline
+ * @return {SerializerOptions} The options of the serialiser
+ */
+fluid.blockEditor.serializerOptions = function (rendererName) {
+    return {breaks: window[rendererName]?.breaks === true};
 };
 
 /**
@@ -111,6 +137,8 @@ fluid.blockEditor.apply = function (that, container, blocks, on) {
     record.that = that;
     record.source = that.editSource;
     record.renderer = that.renderer;
+    // The convention of the markdown, as the site's pipeline declares it - see fluid.blockEditor.serializerOptions
+    record.serializerOptions = fluid.blockEditor.serializerOptions(that.renderer);
     record.elements = [];
     // Those marked before - which lose their marks, other than being editable, which those still editable keep, since
     // an element made not editable loses the focus, e.g. a block the user has just gone into as the block they left
@@ -120,6 +148,9 @@ fluid.blockEditor.apply = function (that, container, blocks, on) {
         ["data-fluid-block", "data-fluid-block-index", "data-fluid-block-current"].forEach(name => element.removeAttribute(name));
     });
     container.classList.toggle("fluid-block-editing", !!on);
+    if (!on && fluid.blockEditor.grip.record && fluid.blockEditor.grip.record.container === container) {
+        fluid.blockEditor.grip.hide();
+    }
     if (!on) {
         container.classList.remove("fluid-block-empty");
     }
@@ -139,7 +170,7 @@ fluid.blockEditor.apply = function (that, container, blocks, on) {
             if (element) {
                 // What the page shows of a block is the rendering of its source, and nothing else - see sweepUnrendered
                 fluid.blockEditor.sweepUnrendered(element, block);
-                const editable = block.startLine !== null && fluid.markdownSerializer.roundTrips(element, render);
+                const editable = block.startLine !== null && fluid.markdownSerializer.roundTrips(element, render, record.serializerOptions);
                 element.setAttribute("data-fluid-block", editable ? "editable" : block.kind === "island" ? "island" : "source");
                 element.setAttribute("data-fluid-block-index", String(index));
                 if (editable) {
@@ -183,7 +214,9 @@ fluid.blockEditor.apply = function (that, container, blocks, on) {
  * @param {Object} block - Its block, with the `html` its source renders to
  */
 fluid.blockEditor.sweepUnrendered = function (element, block) {
-    if (element.flOwned) {
+    // A block which is itself a widget's element is the widget's own to render, whatever it holds - e.g. an editor or a
+    // map it mounted, which Infusion's rendering did not make
+    if (element.flOwned && !element.hasAttribute("fluid-layers")) {
         const strays = [];
         const walk = node => [...node.childNodes].forEach(child => {
             // A widget's element renders itself, as its own component's
@@ -208,6 +241,19 @@ fluid.blockEditor.sweepUnrendered = function (element, block) {
 };
 
 /**
+ * Determine whether an event arose within a container's own blocks, rather than within a block editor nested in it
+ * @param {Element} container - The container
+ * @param {Event} event - The event
+ * @return {Boolean} `true` if the nearest container enclosing its target is this one
+ */
+fluid.blockEditor.ownsEvent = function (container, event) {
+    const target = event.target;
+    const element = target && (target.nodeType === 1 ? target : target.parentElement);
+    const nearest = element && element.closest("[data-fluid-block-container]");
+    return !nearest || nearest === container;
+};
+
+/**
  * Listen, once, for the user's editing within a container - by delegation, so that elements rendered afresh are
  * edited alike
  * @param {Element} container - The container
@@ -216,11 +262,19 @@ fluid.blockEditor.sweepUnrendered = function (element, block) {
 fluid.blockEditor.listen = function (container) {
     const record = {container, elements: [], blocks: [], before: null, focus: null, selectedIsland: null};
     fluid.blockEditor.records.set(container, record);
+    container.setAttribute("data-fluid-block-container", "");
+    // A container acts only on events from within its own blocks - not those from a block editor nested within it, e.g.
+    // a bio edited in place within a widget of a column which is itself edited, which acts on its own
+    const on = (type, listener) => container.addEventListener(type, event => {
+        if (fluid.blockEditor.ownsEvent(container, event)) {
+            listener(event);
+        }
+    });
     const editableOf = target => {
         const element = target && target.nodeType === 1 ? target.closest("[data-fluid-block=\"editable\"]") : target && target.parentElement && target.parentElement.closest("[data-fluid-block=\"editable\"]");
         return element && container.contains(element) ? element : null;
     };
-    container.addEventListener("focusin", event => {
+    on("focusin", event => {
         const element = editableOf(event.target);
         if (element) {
             fluid.blockEditor.takeInHand(record, element);
@@ -228,7 +282,7 @@ fluid.blockEditor.listen = function (container) {
     });
     // A block which is not edited in place, e.g. one of markup, or a widget, takes no focus - a click on it shows its
     // lines in the source as focusing an editable block does
-    container.addEventListener("click", event => {
+    on("click", event => {
         const target = event.target && (event.target.nodeType === 1 ? event.target : event.target.parentElement);
         const element = target ? target.closest("[data-fluid-block]") : null;
         // The container itself may be marked as a block, e.g. by wend as [data-fluid-block="markdown"]
@@ -242,7 +296,9 @@ fluid.blockEditor.listen = function (container) {
         const element = target && (target.nodeType === 1 ? target : target.parentElement)?.closest("[fluid-layers][fluid-id]");
         return element && container.contains(element) ? element : null;
     };
-    // Leaving a widget writes the state it now holds back into its element in the source
+    // Leaving a widget writes the state it now holds back into its element in the source - whether focus was within the
+    // widget itself or within a block editor nested in it, e.g. one editing the body of a card, since what the widget
+    // holds, nested editors' text among it, is this container's to save
     container.addEventListener("focusout", event => {
         const island = islandOf(event.target);
         if (island && !island.contains(event.relatedTarget)) {
@@ -251,10 +307,10 @@ fluid.blockEditor.listen = function (container) {
     });
     // A widget pressed on is selected, and shown so, until something else is pressed on or Escape is pressed - see
     // fluid.blockEditor.selectIsland
-    container.addEventListener("pointerdown", event => {
+    on("pointerdown", event => {
         fluid.blockEditor.selectIsland(record, container.classList.contains("fluid-block-editing") ? islandOf(event.target) : null);
     });
-    container.addEventListener("focusin", event => {
+    on("focusin", event => {
         const island = islandOf(event.target);
         if (island) {
             fluid.blockEditor.selectIsland(record, island);
@@ -282,59 +338,63 @@ fluid.blockEditor.listen = function (container) {
             }
         }
     };
-    container.addEventListener("copy", copyOrCut);
-    container.addEventListener("cut", copyOrCut);
+    on("copy", copyOrCut);
+    on("cut", copyOrCut);
     // A file dropped - a widget as a ZIP file, or an image - is handed to the extension, to fill the slot where it fell
-    container.addEventListener("dragover", event => {
+    on("dragover", event => {
+        // A drag which something within the blocks has already claimed, e.g. a widget's own drop target such as a
+        // profile's picture, is left to it, as is its drop - see below
+        const claimed = event.defaultPrevented;
         // Text may be dropped onto a widget, e.g. another widget dragged as PTF - only its drop can tell whether it is one
         const textOntoIsland = !!event.dataTransfer && [...event.dataTransfer.types].includes("text/plain") && !!islandOf(event.target);
-        if (fluid.blockEditor.carriesFiles(event.dataTransfer) || fluid.blockEditor.carriesPTF(event.dataTransfer) || textOntoIsland) {
+        if (claimed) {
+            fluid.blockEditor.hideDropCaret();
+        } else if (fluid.blockEditor.carriesFiles(event.dataTransfer) || fluid.blockEditor.carriesPTF(event.dataTransfer) || textOntoIsland) {
             event.preventDefault();
             event.dataTransfer.dropEffect = "copy";
-            fluid.blockEditor.showDropCaret(fluid.blockEditor.dropPlace(record, event, islandOf(event.target), editableOf));
+            fluid.blockEditor.showDropCaret(fluid.blockEditor.dropTarget(record, event, islandOf(event.target), editableOf,
+                fluid.blockEditor.carriesFiles(event.dataTransfer)));
         } else {
             fluid.blockEditor.hideDropCaret();
         }
     });
-    container.addEventListener("dragleave", event => {
+    on("dragleave", event => {
         if (!container.contains(event.relatedTarget)) {
             fluid.blockEditor.hideDropCaret();
         }
     });
     // A widget dropped onto another takes its place - see fluid.blockEditor.islandSlot
-    container.addEventListener("drop", event => {
+    on("drop", event => {
         fluid.blockEditor.hideDropCaret();
         const files = fluid.blockEditor.carriesFiles(event.dataTransfer) ? [...event.dataTransfer.files] : [];
         // A widget dragged out of another page, e.g. a tldraw arena, as PTF under a type of its own, may fall anywhere
         const ptf = files.length === 0 && fluid.blockEditor.carriesPTF(event.dataTransfer) ? event.dataTransfer.getData(fluid.blockEditor.ptfDragType) : "";
         const text = ptf || (files.length === 0 && event.dataTransfer ? event.dataTransfer.getData("text/plain") : "");
         const island = islandOf(event.target);
-        if (files.length > 0 || (ptf && fluid.ptf.isPTF(ptf)) || (island && text && fluid.ptf.isPTF(text))) {
+        // Not a drop which something within the blocks has already taken, e.g. an image dropped onto a widget's own drop
+        // target, such as a profile's picture, which would otherwise be placed in the source too
+        if (event.defaultPrevented) {
+            // Taken
+        } else if (files.length > 0 || (ptf && fluid.ptf.isPTF(ptf)) || (island && text && fluid.ptf.isPTF(text))) {
             event.preventDefault();
             event.stopPropagation();
-            const range = document.caretRangeFromPoint ? document.caretRangeFromPoint(event.clientX, event.clientY) : null;
-            const target = (range && editableOf(range.startContainer)) || event.target.closest?.("[data-fluid-block-index]");
-            const element = target && container.contains(target) ? target : fluid.peek(record.elements.filter(one => one));
-            const empty = !element && container.classList.contains("fluid-block-editing") && fluid.blockEditor.isEmpty(record);
-            if (element || empty) {
-                const after = element ? fluid.blockEditor.slotAt(record, element, range) : fluid.blockEditor.endSlot(record);
-                const slot = island ? fluid.blockEditor.islandSlot(record, island, after) : after;
-                if (files.length > 0) {
-                    fluid.blockEditor.dropFiles(record, slot, files);
-                } else {
-                    fluid.blockEditor.pasteWidget(record, slot, text);
-                }
+            const target = fluid.blockEditor.dropTarget(record, event, island, editableOf, files.length > 0);
+            const slot = target ? fluid.blockEditor.dropSlot(record, target) : null;
+            if (slot && files.length > 0) {
+                fluid.blockEditor.dropFiles(record, slot, files);
+            } else if (slot) {
+                fluid.blockEditor.pasteWidget(record, slot, text);
             }
         }
     });
     // What is typed is committed a moment after the typing stops - see fluid.blockEditor.commitLive
-    container.addEventListener("input", event => {
+    on("input", event => {
         const element = editableOf(event.target);
         if (element && !event.isComposing) {
             fluid.blockEditor.scheduleLive(record, element);
         }
     });
-    container.addEventListener("focusout", event => {
+    on("focusout", event => {
         const element = editableOf(event.target);
         // Focus moving into the toolbar keeps the block in hand
         if (element && !fluid.blockEditor.toolbar.holds(event.relatedTarget)) {
@@ -346,13 +406,13 @@ fluid.blockEditor.listen = function (container) {
             fluid.blockEditor.toolbar.hide();
         }
     });
-    container.addEventListener("beforeinput", event => {
+    on("beforeinput", event => {
         const element = editableOf(event.target);
         if (element) {
             fluid.blockEditor.beforeInput(record, element, event);
         }
     });
-    container.addEventListener("keydown", event => {
+    on("keydown", event => {
         const element = editableOf(event.target);
         const command = {b: "strong", i: "em", e: "code"}[event.key.toLowerCase()];
         if (element && (event.ctrlKey || event.metaKey) && command) {
@@ -375,7 +435,147 @@ fluid.blockEditor.listen = function (container) {
             fluid.blockEditor.removeIsland(record, island);
         }
     });
+    // A widget selected, pressed on rather than typed into, is copied, cut and pasted onto as in tldraw's arena - bound on
+    // the document, since then no element of the container holds the focus, so that these events go to the document's
+    // body. One from within the container is answered by its own listeners
+    const selectedAlone = event => {
+        const island = record.selectedIsland;
+        // Nor whilst text is selected, which is copied as text
+        return island && island.isConnected && !container.contains(event.target) && !fluid.blockEditor.isTypingInto(document.activeElement) &&
+            document.getSelection().isCollapsed ? island : null;
+    };
+    document.addEventListener("copy", event => {
+        if (selectedAlone(event)) {
+            copyOrCut(event);
+        }
+    });
+    document.addEventListener("cut", event => {
+        if (selectedAlone(event)) {
+            copyOrCut(event);
+        }
+    });
+    // A widget pasted onto one selected takes its place, as one dropped onto it does - see fluid.blockEditor.islandSlot
+    document.addEventListener("paste", event => {
+        const island = record.selectedIsland && record.selectedIsland.isConnected && !editableOf(event.target) &&
+            !fluid.blockEditor.isTypingInto(document.activeElement) ? record.selectedIsland : null;
+        const text = island && event.clipboardData ? event.clipboardData.getData("text/plain") : "";
+        if (island && text && fluid.ptf.isPTF(text)) {
+            event.preventDefault();
+            event.stopPropagation();
+            const holder = island.closest("[data-fluid-block-index]");
+            const after = fluid.blockEditor.slotAt(record, holder && container.contains(holder) ? holder : fluid.peek(record.elements.filter(one => one)));
+            fluid.blockEditor.selectIsland(record, null);
+            fluid.blockEditor.pasteWidget(record, fluid.blockEditor.islandSlot(record, island, after), text);
+        }
+    });
+    // Each widget offers a grip, whilst the container is edited, by which it is dragged out as PTF - onto another page, or
+    // elsewhere in this one - as each in tldraw's arena does. Shown over the widget the pointer is over
+    on("pointerover", event => {
+        const island = container.classList.contains("fluid-block-editing") ? islandOf(event.target) : null;
+        if (island) {
+            fluid.blockEditor.grip.show(record, island);
+        } else if (event.target === container || !event.target.closest || !event.target.closest("[fluid-layers][fluid-id]")) {
+            fluid.blockEditor.grip.hide();
+        }
+    });
+    // Leaving the blocks, other than onto the grip itself, or the focus leaving them, dismisses it
+    container.addEventListener("pointerleave", event => {
+        if (!fluid.blockEditor.grip.holds(event.relatedTarget)) {
+            fluid.blockEditor.grip.hide();
+        }
+    });
+    container.addEventListener("focusout", event => {
+        if (!container.contains(event.relatedTarget) && !fluid.blockEditor.grip.holds(event.relatedTarget)) {
+            fluid.blockEditor.grip.hide();
+        }
+    });
     return record;
+};
+
+// The grip by which a widget is dragged out as PTF - one for the page, made on first use, shown over the widget the
+// pointer is over in a container which is edited
+fluid.blockEditor.grip = {
+    element: null,
+    record: null,
+    island: null
+};
+
+/**
+ * Make the grip
+ * @return {Element} The grip's element
+ */
+fluid.blockEditor.grip.make = function () {
+    const grip = document.createElement("div");
+    grip.className = "fluid-block-grip";
+    grip.setAttribute("draggable", "true");
+    grip.setAttribute("data-fluid-edit-ui", "");
+    grip.setAttribute("aria-hidden", "true");
+    grip.title = "Drag this widget onto another page, or elsewhere in this one";
+    grip.hidden = true;
+    // Leaving the grip, other than back onto its widget, dismisses it
+    grip.addEventListener("pointerleave", event => {
+        const island = fluid.blockEditor.grip.island;
+        if (!(island && event.relatedTarget instanceof Node && island.contains(event.relatedTarget))) {
+            fluid.blockEditor.grip.hide();
+        }
+    });
+    grip.addEventListener("dragend", () => fluid.blockEditor.grip.hide());
+    grip.addEventListener("dragstart", event => {
+        const {record, island} = fluid.blockEditor.grip;
+        const copied = record && island && island.isConnected ? fluid.blockEditor.copyIsland(record, island) : null;
+        if (copied) {
+            event.dataTransfer.setData(fluid.blockEditor.ptfDragType, copied.ptf);
+            event.dataTransfer.setData("text/plain", copied.ptf);
+            event.dataTransfer.effectAllowed = "copy";
+            // What is dragged is pictured as the whole of the widget, from the point at which the grip was pressed
+            const rect = island.getBoundingClientRect();
+            event.dataTransfer.setDragImage(island, event.clientX - rect.left, event.clientY - rect.top);
+        } else {
+            event.preventDefault();
+        }
+    });
+    document.body.appendChild(grip);
+    return grip;
+};
+
+/**
+ * Show the grip at the upper left of a widget
+ * @param {Object} record - The record of the container holding it
+ * @param {Element} island - The widget's element
+ */
+fluid.blockEditor.grip.show = function (record, island) {
+    const grip = fluid.blockEditor.grip;
+    grip.element = grip.element && grip.element.isConnected ? grip.element : grip.make();
+    grip.record = record;
+    grip.island = island;
+    grip.element.hidden = false;
+    const bounds = island.getBoundingClientRect();
+    const origin = fluid.blockEditor.placementOrigin(grip.element);
+    grip.element.style.top = (bounds.top - origin.top + origin.scrollTop) + "px";
+    grip.element.style.left = (bounds.left - origin.left + origin.scrollLeft) + "px";
+};
+
+/**
+ * Determine whether a node is the grip, or within it
+ * @param {Node|null} node - The node
+ * @return {Boolean} `true` if it is
+ */
+fluid.blockEditor.grip.holds = node => !!(node && fluid.blockEditor.grip.element && fluid.blockEditor.grip.element.contains(node));
+
+// Scrolling, which leaves the grip where its widget was, or the window losing the focus, dismisses it
+window.addEventListener("scroll", () => fluid.blockEditor.grip.hide(), true);
+window.addEventListener("blur", () => fluid.blockEditor.grip.hide());
+
+/**
+ * Hide the grip, unless a drag from it is under way
+ */
+fluid.blockEditor.grip.hide = function () {
+    const grip = fluid.blockEditor.grip;
+    if (grip.element && !grip.element.matches(":active")) {
+        grip.element.hidden = true;
+        grip.record = null;
+        grip.island = null;
+    }
 };
 
 /**
@@ -387,7 +587,7 @@ fluid.blockEditor.listen = function (container) {
 fluid.blockEditor.announceFocus = function (record, element) {
     const block = record.blocks[+element.dataset.fluidBlockIndex];
     if (block && block.startLine !== null) {
-        document.dispatchEvent(new CustomEvent("fluid-block-edit-focus", {detail: JSON.stringify({startLine: block.startLine, endLine: block.endLine})}));
+        fluid.blockEditor.announce(record, "fluid-block-edit-focus", {startLine: block.startLine, endLine: block.endLine});
     }
 };
 
@@ -444,7 +644,7 @@ fluid.blockEditor.beforeInput = function (record, element, event) {
         const next = document.createElement("p");
         next.appendChild(tail.extractContents());
         const serializer = fluid.markdownSerializer;
-        const markdown = serializer.block(element) + "\n\n" + (serializer.inline(next).trim() || "&nbsp;");
+        const markdown = serializer.block(element, record.serializerOptions) + "\n\n" + (serializer.inline(next, record.serializerOptions).trim() || "&nbsp;");
         fluid.blockEditor.splice(record, +element.dataset.fluidBlockIndex, +element.dataset.fluidBlockIndex, markdown,
             {index: +element.dataset.fluidBlockIndex + 1, atEnd: false});
     } else if (event.inputType === "deleteContentBackward" && fluid.blockEditor.atStart(element, selection)) {
@@ -454,7 +654,8 @@ fluid.blockEditor.beforeInput = function (record, element, event) {
         if (previousTag === "p" || /^h[1-6]$/.test(previousTag || "")) {
             event.preventDefault();
             const serializer = fluid.markdownSerializer;
-            const markdown = serializer.block(previous) + (tag === "p" || /^h[1-6]$/.test(tag) ? serializer.inline(element).trim() : "\n\n" + serializer.block(element));
+            const options = record.serializerOptions;
+            const markdown = serializer.block(previous, options) + (tag === "p" || /^h[1-6]$/.test(tag) ? serializer.inline(element, options).trim() : "\n\n" + serializer.block(element, options));
             fluid.blockEditor.splice(record, index - 1, index, markdown, {index: index - 1, atEnd: true});
         }
     } else if (event.inputType === "insertFromPaste" || event.inputType === "insertFromDrop") {
@@ -500,7 +701,7 @@ fluid.blockEditor.atStart = function (element, selection) {
  */
 fluid.blockEditor.commit = function (record, element, focus) {
     const index = +element.dataset.fluidBlockIndex;
-    fluid.blockEditor.splice(record, index, index, fluid.markdownSerializer.block(element), focus);
+    fluid.blockEditor.splice(record, index, index, fluid.markdownSerializer.block(element, record.serializerOptions), focus);
 };
 
 // How long, in ms, after the user stops typing in a block, what they typed is committed to the source
@@ -526,7 +727,7 @@ fluid.blockEditor.commitLive = function (record, element) {
     if (element.isConnected && record.before !== null && element.innerHTML !== record.before) {
         const index = +element.dataset.fluidBlockIndex;
         const offset = fluid.blockEditor.caretOffset(element);
-        fluid.blockEditor.splice(record, index, index, fluid.markdownSerializer.block(element),
+        fluid.blockEditor.splice(record, index, index, fluid.markdownSerializer.block(element, record.serializerOptions),
             offset === null ? null : {index, offset, text: element.textContent});
         record.before = element.innerHTML;
         fluid.setForComponent(record.that, ["editSource"], record.source);
@@ -594,10 +795,12 @@ fluid.blockEditor.splice = function (record, first, last, markdown, focus) {
     const start = first < record.blocks.length ? record.blocks[first].startLine : atEnd;
     const end = last < record.blocks.length ? record.blocks[last].endLine : atEnd;
     // A block's lines end at its last - the blank line after it, if any, is kept. A paragraph whose source was wrapped
-    // over several lines is wrapped again at the same width, so that the source keeps its shape
+    // over several lines is wrapped again at the same width, so that the source keeps its shape - unless each newline
+    // within a paragraph is a line break, whereupon its lines are its author's, and a newline written to wrap it would
+    // break it where they never did
     const original = lines.slice(start, end);
     const width = Math.max(...original.map(line => line.length));
-    const rewrap = original.length > 1 && record.blocks[first]?.kind === "paragraph";
+    const rewrap = original.length > 1 && record.blocks[first]?.kind === "paragraph" && !record.serializerOptions?.breaks;
     // A block of markup, e.g. a widget's element, is never wrapped
     const replaced = (rewrap ? markdown.split("\n\n").map(paragraph => /^[#><-]|^\d+\./.test(paragraph) ? paragraph :
         fluid.markdownSerializer.wrapParagraph(paragraph, width)).join("\n\n") : markdown).split("\n");
@@ -610,7 +813,7 @@ fluid.blockEditor.splice = function (record, first, last, markdown, focus) {
     record.blocks = fluid.blockEditor.segment(text, record.renderer);
     record.before = null;
     record.focus = focus || null;
-    document.dispatchEvent(new CustomEvent("fluid-block-edit-source", {detail: JSON.stringify({text})}));
+    fluid.blockEditor.announce(record, "fluid-block-edit-source", {text});
 };
 
 /**
@@ -743,7 +946,7 @@ fluid.blockEditor.setKind = function (record, element, kind) {
     }
     replacement.dataset.fluidBlockIndex = element.dataset.fluidBlockIndex;
     const index = +element.dataset.fluidBlockIndex;
-    fluid.blockEditor.splice(record, index, index, fluid.markdownSerializer.block(replacement), {index, atEnd: true});
+    fluid.blockEditor.splice(record, index, index, fluid.markdownSerializer.block(replacement, record.serializerOptions), {index, atEnd: true});
 };
 
 /**
@@ -816,8 +1019,21 @@ fluid.blockEditor.selectIsland = function (record, island) {
     record.selectedIsland = island;
     if (island) {
         island.setAttribute(fluid.blockEditor.selectedAttribute, "");
+        // One widget is selected in the page, whichever of its containers holds it - so that Delete, or a copy, acts on
+        // the widget last pressed on, and never also on one left selected in another container, e.g. another column
+        const previous = fluid.blockEditor.selectedRecord;
+        if (previous && previous !== record && previous.selectedIsland) {
+            previous.selectedIsland.removeAttribute(fluid.blockEditor.selectedAttribute);
+            previous.selectedIsland = null;
+        }
+        fluid.blockEditor.selectedRecord = record;
+    } else if (fluid.blockEditor.selectedRecord === record) {
+        fluid.blockEditor.selectedRecord = null;
     }
 };
+
+// The record of the container holding the widget selected in the page, if any - see fluid.blockEditor.selectIsland
+fluid.blockEditor.selectedRecord = null;
 
 /**
  * Flash a short message over an element, e.g. "Copied" over a widget copied to the clipboard, fading after a moment -
@@ -914,7 +1130,7 @@ fluid.blockEditor.slotAt = function (record, element, range) {
         const after = document.createRange();
         after.selectNodeContents(own);
         after.setStart(range.endContainer, range.endOffset);
-        const hasHead = before.toString().trim() !== "";
+        const hasHead = fluid.blockEditor.holdsContent(before);
         // The head keeps the block's kind, as does the whole block when the slot is at its start - otherwise the tail is
         // a paragraph, as a new paragraph splitting it is
         const headHolder = own.cloneNode(false);
@@ -923,14 +1139,14 @@ fluid.blockEditor.slotAt = function (record, element, range) {
         tailHolder.appendChild(after.cloneContents());
         togo = {
             index,
-            head: hasHead ? serializer.block(headHolder) : "",
-            tail: after.toString().trim() !== "" ? serializer.block(tailHolder) : ""
+            head: hasHead ? serializer.block(headHolder, record.serializerOptions) : "",
+            tail: fluid.blockEditor.holdsContent(after) ? serializer.block(tailHolder, record.serializerOptions) : ""
         };
     } else {
         const block = record.elements[index];
         togo = {
             index,
-            head: block && block.getAttribute("data-fluid-block") === "editable" ? fluid.markdownSerializer.block(block) :
+            head: block && block.getAttribute("data-fluid-block") === "editable" ? fluid.markdownSerializer.block(block, record.serializerOptions) :
                 record.source.split("\n").slice(record.blocks[index].startLine, record.blocks[index].endLine).join("\n"),
             tail: ""
         };
@@ -939,38 +1155,125 @@ fluid.blockEditor.slotAt = function (record, element, range) {
 };
 
 /**
- * Find where something dragged over the blocks would land if dropped, as the drop finds it - see fluid.blockEditor.listen
+ * Determine whether a point lies within a rectangle
+ * @param {DOMRect} rect - The rectangle
+ * @param {Number} x - The point's x, in the viewport
+ * @param {Number} y - The point's y, in the viewport
+ * @return {Boolean} `true` if it does
+ */
+fluid.blockEditor.within = (rect, x, y) => x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+
+// The share of a widget's height, at its top and at its bottom, over which something dragged lands before or after it,
+// rather than taking its place - so that in a column of widgets, which is all widgets, there is room to drop between them
+fluid.blockEditor.islandEdge = 0.25;
+
+/**
+ * Find the gap between blocks nearest a point's height - after the last block above the point's middle, or before the
+ * first block should the point be above its middle. Blocks not drawn from the source are passed over
+ * @param {Object} record - The container's record
+ * @param {Number} y - The point's y, in the viewport
+ * @return {Object|null} `{element, before}` - the block, and whether the gap is before it rather than after it - or null
+ * if there are no blocks
+ */
+fluid.blockEditor.gapAt = function (record, y) {
+    const candidates = record.elements.filter((element, index) => element && element.isConnected && record.blocks[index] &&
+        record.blocks[index].startLine !== null);
+    const below = candidates.findIndex(element => {
+        const rect = element.getBoundingClientRect();
+        return y < rect.top + rect.height / 2;
+    });
+    return below === 0 ? {element: candidates[0], before: true} :
+        below > 0 ? {element: candidates[below - 1], before: false} :
+            candidates.length > 0 ? {element: fluid.peek(candidates), before: false} : null;
+};
+
+/**
+ * Find where something dragged over the blocks would land if dropped - by the drop, and the caret showing it
  * @param {Object} record - The container's record
  * @param {DragEvent} event - The drag
- * @param {Element|null} island - The widget dragged over, which a widget dropped takes the place of, or null
+ * @param {Element|null} island - The widget under the drag, or null
  * @param {Function} editableOf - Finds the editable block holding a node
- * @return {Object|null} `{kind, rect}` - `kind` "island" for a widget displaced, "text" for a caret within a paragraph or
- * heading which the drop splits, "block" for the slot after a block - with `rect` its place in the viewport - or null
+ * @param {Boolean} files - Whether what is dragged is files, of which an image takes the place of an image dropped onto
+ * @return {Object|null} The target, with `kind` and `rect`, its place in the viewport - "island" for a widget (or an
+ * image) displaced, as `island`; "text" for a caret, `range`, within a paragraph or heading, `element`, which the drop
+ * splits; "block" for the gap after a block, `element`, or before it should `before` be set; "empty" for a container
+ * holding no blocks - or null
  */
-fluid.blockEditor.dropPlace = function (record, event, island, editableOf) {
-    const range = document.caretRangeFromPoint ? document.caretRangeFromPoint(event.clientX, event.clientY) : null;
-    const target = (range && editableOf(range.startContainer)) || event.target.closest?.("[data-fluid-block-index]");
-    const element = target && record.container.contains(target) ? target : fluid.peek(record.elements.filter(one => one));
-    const tag = element ? element.tagName.toLowerCase() : "";
-    const splits = !!element && !!range && element.getAttribute("data-fluid-block") === "editable" &&
-        (tag === "p" || /^h[1-6]$/.test(tag)) && element.contains(range.startContainer);
+fluid.blockEditor.dropTarget = function (record, event, island, editableOf, files) {
+    const x = event.clientX, y = event.clientY;
+    const image = !island && files ? fluid.blockEditor.imageOf(record.container, event.target) : null;
+    const islandIndex = island ? fluid.blockEditor.islandBlock(record, island) : -1;
+    // The block holding the widget - itself, for one standing alone, as each in a column of widgets does
+    const islandElement = islandIndex >= 0 ? record.elements[islandIndex] || island : island;
+    const islandRect = islandElement ? islandElement.getBoundingClientRect() : null;
+    const edge = islandRect ? Math.min(islandRect.height * fluid.blockEditor.islandEdge, 48) : 0;
+    const range = document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
+    const editable = range && editableOf(range.startContainer);
+    const tag = editable ? editable.tagName.toLowerCase() : "";
+    // The caret is taken only from a paragraph or heading under the drag - not one caretRangeFromPoint snaps to from a gap
+    const splits = !!editable && (tag === "p" || /^h[1-6]$/.test(tag)) && editable.contains(range.startContainer) &&
+        fluid.blockEditor.within(editable.getBoundingClientRect(), x, y);
     const caretRect = splits ? [...range.getClientRects()].find(rect => rect.height > 0) || range.getBoundingClientRect() : null;
     let togo = null;
-    if (island) {
-        togo = {kind: "island", rect: island.getBoundingClientRect()};
+    if (image) {
+        togo = {kind: "island", island: image, image: true, rect: image.getBoundingClientRect()};
+    } else if (islandRect && y >= islandRect.top + edge && y <= islandRect.bottom - edge) {
+        togo = {kind: "island", island, rect: islandRect};
+    } else if (islandRect) {
+        togo = {kind: "block", element: islandElement, before: y < islandRect.top + edge, rect: islandRect};
     } else if (caretRect && caretRect.height > 0) {
-        togo = {kind: "text", rect: caretRect};
-    } else if (element) {
-        togo = {kind: "block", rect: element.getBoundingClientRect()};
-    } else if (fluid.blockEditor.isEmpty(record)) {
-        togo = {kind: "block", rect: record.container.getBoundingClientRect()};
+        togo = {kind: "text", element: editable, range, rect: caretRect};
+    } else {
+        const gap = fluid.blockEditor.gapAt(record, y);
+        togo = gap ? {kind: "block", element: gap.element, before: gap.before, rect: gap.element.getBoundingClientRect()} :
+            fluid.blockEditor.isEmpty(record) ? {kind: "empty", rect: record.container.getBoundingClientRect()} : null;
     }
     return togo;
 };
 
 /**
+ * The slot which something dropped at a target fills - see fluid.blockEditor.dropTarget
+ * @param {Object} record - The container's record
+ * @param {Object} target - The target
+ * @return {BlockSlot|null} The slot, or null if there is none, e.g. for an empty container which is not being edited
+ */
+fluid.blockEditor.dropSlot = function (record, target) {
+    let togo = null;
+    if (target.kind === "empty") {
+        togo = record.container.classList.contains("fluid-block-editing") ? fluid.blockEditor.endSlot(record) : null;
+    } else if (target.kind === "text") {
+        togo = fluid.blockEditor.slotAt(record, target.element, target.range);
+    } else if (target.kind === "block") {
+        const after = fluid.blockEditor.slotAt(record, target.element);
+        // Before a block is its slot filled ahead of it - the block itself following, as the slot's tail
+        togo = target.before ? {index: after.index, head: "", tail: after.head} : after;
+    } else {
+        const holder = target.island.closest("[data-fluid-block-index]");
+        const after = fluid.blockEditor.slotAt(record, holder && record.container.contains(holder) ? holder :
+            fluid.peek(record.elements.filter(one => one)));
+        togo = target.image ? fluid.blockEditor.imageSlot(record, target.island, after) :
+            fluid.blockEditor.islandSlot(record, target.island, after);
+    }
+    return togo;
+};
+
+/**
+ * The origin against which an element placed absolutely is positioned - its offset parent, which scrolls, e.g. the
+ * page's body whilst a panel is docked beside it, or else the document
+ * @param {Element} element - The element, already in the document
+ * @return {Object} `{top, left, scrollTop, scrollLeft}` - the origin's place in the viewport, and its scroll
+ */
+fluid.blockEditor.placementOrigin = function (element) {
+    const parent = element.offsetParent || document.documentElement;
+    const style = getComputedStyle(parent);
+    return parent === document.body && style.position === "static" && style.contain === "none" ?
+        {top: -window.scrollY, left: -window.scrollX, scrollTop: 0, scrollLeft: 0} :
+        {top: parent.getBoundingClientRect().top, left: parent.getBoundingClientRect().left, scrollTop: parent.scrollTop, scrollLeft: parent.scrollLeft};
+};
+
+/**
  * Show where something dragged would land if dropped - a caret sliding through the text, a bar beneath the block it
- * would follow, or an outline of the widget it would take the place of - see fluid.blockEditor.dropPlace
+ * would follow, or an outline of the widget it would take the place of - see fluid.blockEditor.dropTarget
  * @param {Object|null} place - The place, or null to show none
  */
 fluid.blockEditor.showDropCaret = function (place) {
@@ -985,10 +1288,14 @@ fluid.blockEditor.showDropCaret = function (place) {
             document.body.appendChild(caret);
         }
         const rect = place.rect;
-        const left = window.scrollX + rect.left, top = window.scrollY + rect.top;
-        caret.setAttribute("data-fluid-drop-kind", place.kind);
-        Object.assign(caret.style, place.kind === "text" ? {left: left + "px", top: top + "px", width: "", height: rect.height + "px"} :
-            place.kind === "block" ? {left: left + "px", top: (top + rect.height + 2) + "px", width: rect.width + "px", height: ""} :
+        const kind = place.kind === "empty" ? "block" : place.kind;
+        caret.setAttribute("data-fluid-drop-kind", kind);
+        const origin = fluid.blockEditor.placementOrigin(caret);
+        const left = rect.left - origin.left + origin.scrollLeft, top = rect.top - origin.top + origin.scrollTop;
+        // A bar in the gap above or below the block - halfway into the margin, where there is one
+        const barTop = place.before ? top - 4 : place.kind === "empty" ? top : top + rect.height + 2;
+        Object.assign(caret.style, kind === "text" ? {left: left + "px", top: top + "px", width: "", height: rect.height + "px"} :
+            kind === "block" ? {left: left + "px", top: barTop + "px", width: rect.width + "px", height: ""} :
                 {left: left + "px", top: top + "px", width: rect.width + "px", height: rect.height + "px"});
     } else if (caret) {
         caret.remove();
@@ -1012,6 +1319,67 @@ document.addEventListener("drop", fluid.blockEditor.hideDropCaret);
  * @return {Boolean} `true` if it is
  */
 fluid.blockEditor.isIsland = markdown => /^\s*<[a-zA-Z][\w-]*\s[^>]*\bfluid-layers\s*=/.test(markdown) && !/\n\s*\n/.test(markdown.trim());
+
+/**
+ * Determine whether a range of a block holds anything of the source - text, or an image or widget holding none, e.g. the
+ * tail of a paragraph ending in an image, which a split at the caret before it must keep
+ * @param {Range} range - The range
+ * @return {Boolean} `true` if it holds anything
+ */
+fluid.blockEditor.holdsContent = range => range.toString().trim() !== "" || !!range.cloneContents().querySelector("img, [fluid-layers]");
+
+/**
+ * Find the image under a drag or drop within a block edited in place - any image, whether written in the source as
+ * markdown, or rendered as an island, e.g. one whose URL a browser cannot load (see fluid.markdownSerializer.sourceAttribute).
+ * An image dropped onto it takes its place, as a widget dropped onto a widget does
+ * @param {Element} container - The container of the blocks
+ * @param {Node|null} target - The node under the drag
+ * @return {Element|null} The image's element, or null
+ */
+fluid.blockEditor.imageOf = function (container, target) {
+    const element = target && (target.nodeType === 1 ? target : target.parentElement);
+    const image = element && element.tagName?.toLowerCase() === "img" ? element : null;
+    const block = image && image.closest("[data-fluid-block=\"editable\"]");
+    return block && container.contains(block) ? image : null;
+};
+
+/**
+ * Find the slot taking the place of an image within a block edited in place, for an image dropped onto it - the block,
+ * and the image's position among the block's images. The slot is filled so only by an image: anything else, e.g. a
+ * widget, fills `after` instead - see fluid.blockEditor.fillSlotWith
+ * @param {Object} record - The container's record
+ * @param {Element} image - The image's element
+ * @param {BlockSlot} after - The slot to fill with anything other than an image
+ * @return {BlockSlot} The slot, bearing `replacesImage` and `after`
+ */
+fluid.blockEditor.imageSlot = function (record, image, after) {
+    const block = image.closest("[data-fluid-block-index]");
+    return {index: +block.dataset.fluidBlockIndex, head: "", tail: "", replacesImage: [...block.querySelectorAll("img")].indexOf(image), after};
+};
+
+/**
+ * Determine whether markdown is an image alone, e.g. `![Portrait](graffiti:…)`
+ * @param {String} markdown - The markdown
+ * @return {Boolean} `true` if it is
+ */
+fluid.blockEditor.isImage = markdown => /^\s*!\[[^\]]*\]\([^)\s]+(\s+"[^"]*")?\)\s*$/.test(markdown);
+
+/**
+ * Fill a slot taking the place of an image with another - the block holding it is written again, the image replaced
+ * @param {Object} record - The container's record
+ * @param {BlockSlot} slot - The slot, as made by fluid.blockEditor.imageSlot
+ * @param {String} markdown - The image replacing it
+ */
+fluid.blockEditor.replaceImage = function (record, slot, markdown) {
+    const element = record.elements[slot.index];
+    const holder = element.cloneNode(true);
+    const image = holder.querySelectorAll("img")[slot.replacesImage];
+    // A marker the serialiser writes as it stands, replaced by the image's markdown once written
+    const marker = "FLUIDREPLACEDIMAGE" + Date.now();
+    image.replaceWith(document.createTextNode(marker));
+    const written = fluid.markdownSerializer.block(holder, record.serializerOptions).replace(marker, markdown.trim());
+    fluid.blockEditor.splice(record, slot.index, slot.index, written, {index: slot.index, atEnd: true});
+};
 
 /**
  * Find the slot taking the place of a widget, for another dropped onto it - its line of the source, or the whole block
@@ -1049,7 +1417,15 @@ fluid.blockEditor.islandSlot = function (record, island, after) {
  * @param {String} markdown - What to fill it with
  */
 fluid.blockEditor.fillSlotWith = function (record, slot, markdown) {
-    fluid.blockEditor.fillSlot(record, slot.displaces && !fluid.blockEditor.isIsland(markdown) ? slot.after : slot, markdown);
+    if (slot.replacesImage !== undefined) {
+        if (fluid.blockEditor.isImage(markdown) && record.elements[slot.index]) {
+            fluid.blockEditor.replaceImage(record, slot, markdown);
+        } else {
+            fluid.blockEditor.fillSlot(record, slot.after, markdown);
+        }
+    } else {
+        fluid.blockEditor.fillSlot(record, slot.displaces && !fluid.blockEditor.isIsland(markdown) ? slot.after : slot, markdown);
+    }
 };
 
 /**
@@ -1093,7 +1469,7 @@ fluid.blockEditor.removeIsland = function (record, island) {
             const text = all.join("\n");
             record.source = text;
             record.before = null;
-            document.dispatchEvent(new CustomEvent("fluid-block-edit-source", {detail: JSON.stringify({text})}));
+            fluid.blockEditor.announce(record, "fluid-block-edit-source", {text});
         } else {
             fluid.blockEditor.splice(record, index, index, lines.join("\n"));
         }
@@ -1208,7 +1584,7 @@ fluid.blockEditor.pasteWidget = function (record, slot, text) {
         console.error("Edit in Infusion: the clipboard holds no PTF document which can be read", parts);
     } else {
         const {markup, files} = fluid.blockEditor.widgetFromParts(parts, record.source);
-        document.dispatchEvent(new CustomEvent("fluid-block-edit-files", {detail: JSON.stringify({files})}));
+        fluid.blockEditor.announce(record, "fluid-block-edit-files", {files});
         fluid.blockEditor.fillSlotWith(record, slot, markup);
     }
 };
@@ -1260,7 +1636,7 @@ fluid.blockEditor.dropFiles = async function (record, slot, files) {
     fluid.blockEditor.slots.set(id, {record, slot, source: record.source});
     const read = await Promise.all(files.map(async file => ({name: file.name, type: file.type,
         content: fluid.blockEditor.toBase64(await file.arrayBuffer())})));
-    document.dispatchEvent(new CustomEvent("fluid-block-edit-drop", {detail: JSON.stringify({slot: id, files: read})}));
+    fluid.blockEditor.announce(record, "fluid-block-edit-drop", {slot: id, files: read});
 };
 
 /**
@@ -1383,10 +1759,7 @@ fluid.blockEditor.toolbar.show = function (record, block) {
     // Placed relative to the toolbar's offset parent, which scrolls - e.g. the page's body, whilst a panel is docked
     // beside it - or else to the document
     const bounds = block.getBoundingClientRect();
-    const parent = toolbar.element.offsetParent || document.documentElement;
-    const origin = parent === document.body && getComputedStyle(parent).position === "static" && getComputedStyle(parent).contain === "none" ?
-        {top: -window.scrollY, left: -window.scrollX, scrollTop: 0, scrollLeft: 0} :
-        {top: parent.getBoundingClientRect().top, left: parent.getBoundingClientRect().left, scrollTop: parent.scrollTop, scrollLeft: parent.scrollLeft};
+    const origin = fluid.blockEditor.placementOrigin(toolbar.element);
     toolbar.element.style.top = Math.max(0, bounds.top - origin.top + origin.scrollTop - 44) + "px";
     toolbar.element.style.left = Math.max(0, bounds.left - origin.left + origin.scrollLeft) + "px";
 };
@@ -1478,6 +1851,27 @@ fluid.blockEditor.toolbar.holds = element => !!(element && fluid.blockEditor.too
 }
 
 /* Where something dragged would land - see fluid.blockEditor.showDropCaret. It slides as the drag moves */
+/* The grip by which a widget is dragged out as PTF - see fluid.blockEditor.grip, as tldraw's DragGrip */
+.fluid-block-grip {
+    position: absolute;
+    z-index: 2147482002;
+    padding: 0 3px;
+    border-bottom-right-radius: 4px;
+    background: rgba(255, 255, 255, 0.85);
+    color: #2b6cb0;
+    font: 12px/1.3 sans-serif;
+    letter-spacing: -2px;
+    cursor: grab;
+}
+
+.fluid-block-grip[hidden] {
+    display: none;
+}
+
+.fluid-block-grip::before {
+    content: "\2807\2807";
+}
+
 .fluid-block-drop-caret {
     position: absolute;
     z-index: 2147482001;

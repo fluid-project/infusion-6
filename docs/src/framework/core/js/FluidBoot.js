@@ -27,7 +27,16 @@ https://github.com/fluid-project/infusion/raw/main/Infusion-LICENSE.txt
 //     <script src="../vendor/infusion/src/framework/core/js/FluidBoot.js" data-fluid-dev-mode></script>
 // whereupon the checkout of Infusion named by the nearest moduleOverrides.json5 above it is booted in its place, if
 // there is one - see fluidBoot.overriddenRoot. Without the attribute nothing is looked for, so that a page as deployed
-// makes no requests beyond Infusion's own files
+// makes no requests beyond Infusion's own files.
+// A page with no URL of its own to look above, e.g. a document of social.wiki run in a sandboxed frame, may instead name
+// the moduleOverrides.json5 to be honoured, by the global `fluidModuleOverridesUrl`, set by a script before this one -
+// e.g. only where its host is on the developer's own machine - or set it to null, so that none is looked for. Every module the file names is then overridden: Infusion
+// by booting the checkout named in its place, and any other by the root at which its <fluid-module> is acquired - see
+// fluid.acquireModules - recorded as the global `fluidModuleOverrides`.
+// The script may name further files to be loaded after Infusion's own, in order, by data-fluid-scripts - each relative
+// to Infusion's root, or qualified by a module declared earlier in the page, e.g. "%my-module/js/thing.js", so that
+// they too are loaded from any checkout overriding their module:
+//     <script src=".../FluidBoot.js" data-fluid-scripts="src/lib/fluid-lint/fluid-lint.js %my-module/js/thing.js"></script>
 (function () {
     const fluidBoot = {
         moduleName: "infusion-6",
@@ -54,7 +63,12 @@ https://github.com/fluid-project/infusion/raw/main/Infusion-LICENSE.txt
         overridesFile: "moduleOverrides.json5",
         // The attribute by which a page in development marks the script booting Infusion, so that overrides are
         // honoured
-        devModeAttribute: "data-fluid-dev-mode"
+        devModeAttribute: "data-fluid-dev-mode",
+        // The attribute naming further files to load after Infusion's own
+        scriptsAttribute: "data-fluid-scripts",
+        // The attribute marking each element this file writes, so that a page rebuilding its own text from what was
+        // parsed may leave them out, as written by its bootstrap rather than by its author
+        writtenAttribute: "data-fluid-boot-written"
     };
 
     /**
@@ -107,41 +121,97 @@ https://github.com/fluid-project/infusion/raw/main/Infusion-LICENSE.txt
     };
 
     /**
+     * Find the moduleOverrides.json5 to be honoured by a page in development - the one the page names by the global
+     * `fluidModuleOverridesUrl`, should it name one, or else the nearest above the directory holding Infusion's root, up
+     * to the root of the server. A checkout is reached only if it is served too, e.g. from a common parent of the site
+     * and the checkout.
+     * @param {String} root - The URL of the root of Infusion as booted, ending in "/"
+     * @param {String} [named] - The URL of a moduleOverrides.json5 named by the page
+     * @return {Object|null} `{entries, url}` - the file's entries, and its URL, against which their baseDirs resolve -
+     * or null if there is none
+     */
+    fluidBoot.findOverrides = function (root, named) {
+        let togo = null;
+        if (named) {
+            const entries = fluidBoot.fetchOverrides(named);
+            togo = entries ? {entries, url: named} : null;
+        } else {
+            let directory = new URL("../", new URL(root, document.baseURI));
+            let searching = true;
+            while (searching) {
+                const url = new URL(fluidBoot.overridesFile, directory).href;
+                const entries = fluidBoot.fetchOverrides(url);
+                if (entries) {
+                    togo = {entries, url};
+                    searching = false;
+                } else if (directory.pathname === "/") {
+                    searching = false;
+                } else {
+                    directory = new URL("../", directory);
+                }
+            }
+        }
+        return togo;
+    };
+
+    /**
+     * The roots of the modules a moduleOverrides.json5 names, by module
+     * @param {Object} found - The file, as by fluidBoot.findOverrides
+     * @return {Object<String, String>} The URL of each module's root, ending in "/", by module name
+     */
+    fluidBoot.overriddenModules = function (found) {
+        return Object.fromEntries(found.entries.map(entry => [entry.moduleName, new URL(entry.baseDir.replace(/\/?$/, "/"), found.url).href]));
+    };
+
+    /**
      * Find the root of the checkout of Infusion which a moduleOverrides.json5 names in place of the Infusion a page
      * boots - so that a page in development boots the same Infusion as the site's tools do, wherever the site keeps
-     * the Infusion it names, e.g. in node_modules or vendored into a directory it serves. The file is looked for in the
-     * directory holding Infusion's root, and then in each directory above it, up to the root of the server, and the
-     * nearest found is honoured - its baseDir resolved relative to it. A checkout is reached only if it is served too,
-     * e.g. from a common parent of the site and the checkout. Only a page whose script bears data-fluid-dev-mode
-     * does this.
+     * the Infusion it names, e.g. in node_modules or vendored into a directory it serves - see fluidBoot.findOverrides.
      * @param {String} root - The URL of the root of Infusion as booted, ending in "/"
+     * @param {Object<String, String>} modules - The roots of the modules overridden, as by fluidBoot.overriddenModules
+     * @param {String} overridesUrl - The URL of the file naming them, for the warning should Infusion's not be served
      * @return {String|null} The URL of the root of the checkout, ending in "/", or null if there is none to boot in
      * place of this one
      */
-    fluidBoot.overriddenRoot = function (root) {
+    fluidBoot.overriddenRoot = function (root, modules, overridesUrl) {
         const rootURL = new URL(root, document.baseURI);
-        let togo = null;
-        let directory = new URL("../", rootURL);
-        let searching = true;
-        while (searching) {
-            const overrides = fluidBoot.fetchOverrides(new URL(fluidBoot.overridesFile, directory).href);
-            if (overrides) {
-                const entry = overrides.find(entry => entry.moduleName === fluidBoot.moduleName);
-                const overridden = entry ? new URL(entry.baseDir.replace(/\/?$/, "/"), directory) : null;
-                // A file naming this very Infusion leaves it to boot itself
-                const candidate = overridden && overridden.href !== rootURL.href ? overridden.href : null;
-                // A checkout which is not served, e.g. one above the root of the server, leaves this one to boot
-                togo = candidate && fluidBoot.isServed(candidate + fluidBoot.bootPath) ? candidate : null;
-                if (candidate && !togo) {
-                    console.warn("Booting Infusion from " + rootURL.href + " since the checkout at " + candidate + " named by " +
-                        directory.href + fluidBoot.overridesFile + " is not served");
-                }
-                searching = false;
-            } else if (directory.pathname === "/") {
-                searching = false;
-            } else {
-                directory = new URL("../", directory);
+        const overridden = modules[fluidBoot.moduleName];
+        // A file naming this very Infusion leaves it to boot itself
+        const candidate = overridden && overridden !== rootURL.href ? overridden : null;
+        // A checkout which is not served, e.g. one above the root of the server, leaves this one to boot
+        const togo = candidate && fluidBoot.isServed(candidate + fluidBoot.bootPath) ? candidate : null;
+        if (candidate && !togo) {
+            console.warn("Booting Infusion from " + rootURL.href + " since the checkout at " + candidate + " named by " +
+                overridesUrl + " is not served");
+        }
+        return togo;
+    };
+
+    /**
+     * Resolve one of the further files a page names by data-fluid-scripts - qualified by a module, e.g.
+     * "%my-module/js/thing.js", against the root of any checkout overriding it, or else that of its <fluid-module>
+     * declared earlier in the page, or else relative to Infusion's root
+     * @param {String} file - The file, as named
+     * @param {String} root - The URL of the root of Infusion, ending in "/"
+     * @param {Object<String, String>} modules - The roots of the modules overridden
+     * @return {String} The file's URL
+     */
+    fluidBoot.resolveScript = function (file, root, modules) {
+        const match = /^%([^/]+)\/(.*)$/.exec(file);
+        let togo;
+        if (!match) {
+            togo = root + file;
+        } else if (match[1] === fluidBoot.moduleName) {
+            togo = root + match[2];
+        } else if (modules[match[1]]) {
+            togo = modules[match[1]] + match[2];
+        } else {
+            const declared = document.querySelector(`fluid-module[id="${match[1]}"]`);
+            const base = declared ? new URL(declared.getAttribute("src").replace(/\/?$/, "/"), document.baseURI).href : null;
+            if (!base) {
+                console.warn("Cannot load " + file + " since no module " + match[1] + " is declared before Infusion's bootstrap");
             }
+            togo = base ? base + match[2] : null;
         }
         return togo;
     };
@@ -152,19 +222,35 @@ https://github.com/fluid-project/infusion/raw/main/Infusion-LICENSE.txt
         const script = document.currentScript;
         const src = script.getAttribute("src");
         const root = src.substring(0, src.length - fluidBoot.bootPath.length);
-        const overriddenRoot = script.hasAttribute(fluidBoot.devModeAttribute) ? fluidBoot.overriddenRoot(root) : null;
-        if (overriddenRoot) {
+        const scripts = script.getAttribute(fluidBoot.scriptsAttribute) || "";
+        // A page naming no file, by a null fluidModuleOverridesUrl, has none looked for, e.g. one published to a CDN
+        const found = script.hasAttribute(fluidBoot.devModeAttribute) && window.fluidModuleOverridesUrl !== null ?
+            fluidBoot.findOverrides(root, window.fluidModuleOverridesUrl) : null;
+        const modules = found ? fluidBoot.overriddenModules(found) : (window.fluidModuleOverrides || {});
+        if (found) {
+            // Honoured by fluid.acquireModules, as each <fluid-module> is acquired
+            window.fluidModuleOverrides = modules;
+        }
+        const overriddenRoot = found ? fluidBoot.overriddenRoot(root, modules, found.url) : null;
+        const written = fluidBoot.writtenAttribute + "=\"\"";
+        if (window.fluidSuppressBoot) {
+            // A document which is only the source of a copy run elsewhere, e.g. at the top level of social.wiki's kernel,
+            // which serialises it - see FluidView-browser.js - is left as written, for the copy to boot itself
+        } else if (overriddenRoot) {
             // The checkout's own copy of this file boots it, declaring its module at its own root. Its script bears no
-            // data-fluid-dev-mode, so that it does not look for overrides again
-            document.write(`<script src="${overriddenRoot}${fluidBoot.bootPath}"></script>`);
+            // data-fluid-dev-mode, so that it does not look for overrides again, and names the same further files
+            const named = scripts ? ` ${fluidBoot.scriptsAttribute}="${scripts.replace(/"/g, "&quot;")}"` : "";
+            document.write(`<script src="${overriddenRoot}${fluidBoot.bootPath}"${named} ${written}></script>`);
         } else {
             // A page written by hydrate.js already holds the module's declaration
             if (!document.querySelector(`fluid-module[id="${fluidBoot.moduleName}"]`)) {
-                document.write(`<fluid-module id="${fluidBoot.moduleName}" src="${root}"></fluid-module>`);
+                document.write(`<fluid-module id="${fluidBoot.moduleName}" src="${root}" ${written}></fluid-module>`);
             }
             fluidBoot.files.forEach(file => {
-                document.write(`<script src="${root}${file}" fluid-hydrated="%${fluidBoot.moduleName}"></script>`);
+                document.write(`<script src="${root}${file}" fluid-hydrated="%${fluidBoot.moduleName}" ${written}></script>`);
             });
+            scripts.split(/\s+/).filter(file => file).map(file => fluidBoot.resolveScript(file, root, modules)).filter(url => url)
+                .forEach(url => document.write(`<script src="${url}" ${written}></script>`));
         }
     }
 })();

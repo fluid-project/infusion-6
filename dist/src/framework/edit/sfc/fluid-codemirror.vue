@@ -11,6 +11,14 @@ fluid.def("fluid.codemirror", {
     // The editor's language, as its holder gives it - see fluid.codemirror.kinds
     mode: "$compute:fluid.unavailable(Codemirror mode has not been configured)",
     text: "",
+    // Key bindings preceding, and so overriding, CodeMirror's default keymap - by key in CodeMirror's notation, the name of
+    // a command of @codemirror/commands, or null to remove the binding - see fluid.codemirror6.resolveKeyBindings
+    keyBindings: {
+        // Kill to the end of the line, as in Emacs and macOS
+        "Ctrl-k": "deleteToLineEnd",
+        // Delete the whole line, in place of deleting the word before the cursor
+        "Ctrl-Backspace": "deleteLine"
+    },
     // The editor's text once it has linted free of errors, which happens a little after each edit - see
     // fluid.codemirror.construct
     validText: null,
@@ -135,6 +143,7 @@ fluid.codemirror.construct = function (self, holder, container) {
         doc: "",
         kind,
         style: true,
+        keyBindings: fluid.unwrapProxy(self.keyBindings),
         onChange: (text, user) => {
             // Only text the user has edited is written back - in particular not the editor's initial contents, which
             // may be linted before readText has supplied them

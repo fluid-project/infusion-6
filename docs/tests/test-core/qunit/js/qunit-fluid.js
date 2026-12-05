@@ -77,6 +77,25 @@ QUnit.assert.unavailable = function (value, message) {
     this.ok(fluid.isUnavailable(value), message);
 };
 
+/**
+ * Assert that a read of a member of a component through its proxy, outside a computation, finds the member unavailable
+ * - which the framework reports by throwing a fluid.FluidError bearing the unavailable value, rather than handing
+ * imperative code an unavailable value which would pass for data - see fluid.readUnavailableMember. To inspect the
+ * unavailable value itself, read the member with fluid.peekMember instead
+ * @param {Function} toRead - A function making the read
+ * @param {String} message - The assertion's message
+ */
+QUnit.assert.unavailableRead = function (toRead, message) {
+    let error = null;
+    try {
+        toRead();
+    } catch (e) {
+        error = e;
+    }
+    this.ok(error instanceof fluid.FluidError && fluid.isUnavailable(error.unavailable),
+        message + (error ? "" : " - the read succeeded rather than finding the member unavailable"));
+};
+
 /* Assert that two values are nearly equal, taking into account floating point slop if they are both Numbers
  */
 QUnit.assert.nearEqual = function (actual, expected, message) {

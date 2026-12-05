@@ -20,6 +20,15 @@ const fluidMarkdownSerializerScope = function (fluid) {
     fluid.markdownSerializer.generatedClasses = ["infusion-docs-anchor"];
 
     /**
+     * @typedef {Object} SerializerOptions
+     * @property {Boolean} [breaks] - `true` if the markdown is read with each newline within a paragraph a line break,
+     * as markdown-it reads it with its option of the same name, e.g. a social.wiki profile's bio. A line break is then
+     * written as a newline, as its author would write it, rather than as a CommonMark hard break, a backslash ending the
+     * line - which renders the same, but is text its author never wrote - and the source is never wrapped, since every
+     * newline written into it would be a line break. By default, CommonMark's convention, as wend's pipeline reads it
+     */
+
+    /**
      * Escape text so that markdown reads it as the same text
      * @param {String} text - The text
      * @param {Boolean} atLineStart - Whether the text begins a line, where e.g. "#" or "1." would begin a block
@@ -43,16 +52,21 @@ const fluidMarkdownSerializerScope = function (fluid) {
     /**
      * Serialise the inline content of an element
      * @param {Node} parent - The element
+     * @param {SerializerOptions} [options] - The convention of the markdown written
      * @return {String} Its content, as markdown
      */
-    fluid.markdownSerializer.inline = function (parent) {
+    fluid.markdownSerializer.inline = function (parent, options) {
         let out = "";
         parent.childNodes.forEach(node => {
             if (node.nodeType === 3) {
-                out += fluid.markdownSerializer.escapeText(node.nodeValue.replace(/\s+/g, " "), out === "" || out.endsWith("\n"));
+                const collapsed = node.nodeValue.replace(/\s+/g, " ");
+                // The newline the pipeline writes after a line break is whitespace, collapsed to a space - which, after a
+                // line break written as a newline, would begin the next line of the source with a space
+                const text = options?.breaks && out.endsWith("\n") ? collapsed.replace(/^ /, "") : collapsed;
+                out += fluid.markdownSerializer.escapeText(text, out === "" || out.endsWith("\n"));
             } else if (node.nodeType === 1 && !fluid.markdownSerializer.isGenerated(node)) {
                 const tag = node.tagName.toLowerCase();
-                const inner = () => fluid.markdownSerializer.inline(node);
+                const inner = () => fluid.markdownSerializer.inline(node, options);
                 if (tag === "strong" || tag === "b") {
                     out += fluid.markdownSerializer.wrap("**", inner());
                 } else if (tag === "em" || tag === "i") {
@@ -67,7 +81,7 @@ const fluidMarkdownSerializerScope = function (fluid) {
                 } else if (tag === "img") {
                     out += "![" + fluid.markdownSerializer.escapeText(node.getAttribute("alt") || "", false) + "](" + fluid.markdownSerializer.url(fluid.markdownSerializer.imageSource(node)) + ")";
                 } else if (tag === "br") {
-                    out += "\\\n";
+                    out += options?.breaks ? "\n" : "\\\n";
                 } else {
                     out += inner();
                 }
@@ -98,9 +112,10 @@ const fluidMarkdownSerializerScope = function (fluid) {
      * Serialise a list
      * @param {Element} list - The <ul> or <ol>
      * @param {String} indent - The indent of its items
+     * @param {SerializerOptions} [options] - The convention of the markdown written
      * @return {String} The list, as markdown, without a trailing newline
      */
-    fluid.markdownSerializer.list = function (list, indent) {
+    fluid.markdownSerializer.list = function (list, indent, options) {
         const ordered = list.tagName.toLowerCase() === "ol";
         let number = ordered ? +(list.getAttribute("start") || 1) : 0;
         const items = [...list.children].filter(child => child.tagName.toLowerCase() === "li");
@@ -115,7 +130,7 @@ const fluidMarkdownSerializerScope = function (fluid) {
             const flush = () => {
                 const holder = item.ownerDocument.createElement("span");
                 inlineNodes.forEach(node => holder.appendChild(node.cloneNode(true)));
-                const inline = fluid.markdownSerializer.inline(holder).trim();
+                const inline = fluid.markdownSerializer.inline(holder, options).trim();
                 if (inline) {
                     parts.push(inline);
                 }
@@ -125,10 +140,10 @@ const fluidMarkdownSerializerScope = function (fluid) {
                 const tag = node.nodeType === 1 ? node.tagName.toLowerCase() : null;
                 if (tag === "ul" || tag === "ol") {
                     flush();
-                    parts.push(fluid.markdownSerializer.list(node, childIndent).replace(new RegExp("^" + childIndent), ""));
+                    parts.push(fluid.markdownSerializer.list(node, childIndent, options).replace(new RegExp("^" + childIndent), ""));
                 } else if (tag === "p") {
                     flush();
-                    parts.push(fluid.markdownSerializer.inline(node).trim());
+                    parts.push(fluid.markdownSerializer.inline(node, options).trim());
                 } else {
                     inlineNodes.push(node);
                 }
@@ -146,33 +161,35 @@ const fluidMarkdownSerializerScope = function (fluid) {
      * new paragraph unable to be edited in place. Within other text a non-breaking space is an ordinary space, as the
      * browser inserts them for spaces typed in a run, or at the end of a line
      * @param {Element} element - The paragraph's or heading's element
+     * @param {SerializerOptions} [options] - The convention of the markdown written
      * @return {String} Its content, as markdown
      */
-    fluid.markdownSerializer.textBlock = function (element) {
-        const inline = fluid.markdownSerializer.inline(element).trim();
+    fluid.markdownSerializer.textBlock = function (element, options) {
+        const inline = fluid.markdownSerializer.inline(element, options).trim();
         return inline === "" && element.textContent.includes(" ") ? "&nbsp;" : inline;
     };
 
     /**
      * Serialise a block
      * @param {Element} element - The block's element, one of `blockTags`
+     * @param {SerializerOptions} [options] - The convention of the markdown written
      * @return {String} The block, as markdown, without a trailing newline
      */
-    fluid.markdownSerializer.block = function (element) {
+    fluid.markdownSerializer.block = function (element, options) {
         const tag = element.tagName.toLowerCase();
         let togo;
         if (tag === "p") {
-            togo = fluid.markdownSerializer.textBlock(element);
+            togo = fluid.markdownSerializer.textBlock(element, options);
         } else if (/^h[1-6]$/.test(tag)) {
-            togo = "#".repeat(+tag[1]) + " " + fluid.markdownSerializer.textBlock(element);
+            togo = "#".repeat(+tag[1]) + " " + fluid.markdownSerializer.textBlock(element, options);
         } else if (tag === "ul" || tag === "ol") {
-            togo = fluid.markdownSerializer.list(element, "");
+            togo = fluid.markdownSerializer.list(element, "", options);
         } else if (tag === "blockquote") {
             const inner = [...element.children].map(child => fluid.markdownSerializer.blockTags.includes(child.tagName.toLowerCase()) ?
-                fluid.markdownSerializer.block(child) : fluid.markdownSerializer.inline(child).trim()).join("\n\n");
+                fluid.markdownSerializer.block(child, options) : fluid.markdownSerializer.inline(child, options).trim()).join("\n\n");
             togo = inner.split("\n").map(line => line ? "> " + line : ">").join("\n");
         } else {
-            togo = fluid.markdownSerializer.inline(element).trim();
+            togo = fluid.markdownSerializer.inline(element, options).trim();
         }
         return togo;
     };
@@ -204,27 +221,35 @@ const fluidMarkdownSerializerScope = function (fluid) {
     fluid.markdownSerializer.canonicalChildren = parent => [...parent.childNodes].map(fluid.markdownSerializer.canonical).join("").replace(/>\s+</g, "><").trim();
 
     /**
-     * Read the URL an image's source gives it - that which the extension previews it from, if it is not yet published,
-     * stands in its `src` instead - see `previewImages` in bridge.js
+     * Read the URL an image's source gives it. That which the extension previews it from, if it is not yet published,
+     * stands in its `src` instead - see `previewImages` in bridge.js. And an image whose URL a browser cannot load, e.g.
+     * a Graffiti media URL, the site's pipeline renders as an island bearing the URL as `data-fluid-src`, which resolves
+     * it, and writes what it resolves to as its `src` - see `fluid.markdownSerializer.sourceAttribute`
      * @param {Element} img - The image's element
      * @return {String} The URL
      */
-    fluid.markdownSerializer.imageSource = img => img.getAttribute("data-fluid-preview-of") || img.getAttribute("src") || "";
+    fluid.markdownSerializer.imageSource = img => img.getAttribute("data-fluid-preview-of") ||
+        img.getAttribute(fluid.markdownSerializer.sourceAttribute) || img.getAttribute("src") || "";
+
+    // The attribute in which a pipeline renders the URL of an image which a browser cannot load, e.g. a Graffiti media
+    // URL, for an island to resolve - the image's `src`, if any, is the island's, and not the source's
+    fluid.markdownSerializer.sourceAttribute = "data-fluid-src";
 
     /**
      * Determine whether a block may be edited in place - whether the markdown it serialises to renders, by the site's
      * own pipeline, to what it holds already
      * @param {Element} element - The block's element
      * @param {Function} render - Renders markdown to HTML, by the site's pipeline
+     * @param {SerializerOptions} [options] - The convention of the markdown the pipeline reads
      * @return {Boolean} `true` if it round-trips
      */
-    fluid.markdownSerializer.roundTrips = function (element, render) {
+    fluid.markdownSerializer.roundTrips = function (element, render, options) {
         let togo = false;
         if (fluid.markdownSerializer.blockTags.includes(element.tagName.toLowerCase())) {
             try {
                 // Both are compared as DOM, so that they are compared alike, e.g. in their entities and attributes' order
                 const holder = element.ownerDocument.createElement("div");
-                holder.innerHTML = render(fluid.markdownSerializer.block(element));
+                holder.innerHTML = render(fluid.markdownSerializer.block(element, options));
                 const own = element.ownerDocument.createElement("div");
                 own.appendChild(element.cloneNode(true));
                 // An image previewed before it is published is compared as the source gives it
@@ -232,6 +257,8 @@ const fluidMarkdownSerializerScope = function (fluid) {
                     img.setAttribute("src", fluid.markdownSerializer.imageSource(img));
                     img.removeAttribute("data-fluid-preview-of");
                 });
+                // And an image an island resolves, as the pipeline renders it, before the island wrote its `src`
+                own.querySelectorAll(`img[${fluid.markdownSerializer.sourceAttribute}]`).forEach(img => img.removeAttribute("src"));
                 togo = fluid.markdownSerializer.canonicalChildren(holder) === fluid.markdownSerializer.canonicalChildren(own);
             } catch (error) {
                 togo = false;

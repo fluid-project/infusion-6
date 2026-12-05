@@ -474,6 +474,67 @@ QUnit.test("A page's layer deriving from one it imports renders, though its elem
     }
 });
 
+QUnit.test("An SFC held inline in a <fluid-sfc> renders", async function (assert) {
+    // Only a real browser loads and runs a frame's page. The page is a single file, holding its SFC inline in a
+    // <fluid-sfc> - see fluid.acquireInlineSFCs - whose script must run once, after the page is parsed rather than as it
+    // is, whose template must render with live bindings, and whose style must be injected
+    if (typeof(window.getComputedStyle) === "function") {
+        const frame = document.createElement("iframe");
+        const loaded = new Promise(resolve => frame.onload = resolve);
+        frame.src = new URL("../testData/inline-sfc/index.html", location.href).href;
+        document.body.appendChild(frame);
+        await loaded;
+        const deadline = Date.now() + 10000;
+        const caption = () => frame.contentDocument.querySelector(".inline-sfc-caption");
+        while (!caption() && Date.now() < deadline) {
+            await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        const frameWindow = frame.contentWindow;
+        assert.equal(caption()?.textContent, "Clicked 1", "The page's layer, deriving from the inline SFC's, renders");
+        assert.equal(frameWindow.inlineSFCRuns, 1, "The SFC's script ran once");
+        assert.equal(frameWindow.getComputedStyle(caption()).color, "rgb(0, 128, 0)", "The SFC's style is injected");
+        frame.contentDocument.querySelector(".inline-sfc-button").click();
+        await frameWindow.fluid.cell.settle();
+        assert.equal(caption().textContent, "Clicked 2", "The template's bindings are live");
+        // The first click's write to count made it live, remerging the component and turning it over - the button,
+        // reused, must still be bound
+        frame.contentDocument.querySelector(".inline-sfc-button").click();
+        await frameWindow.fluid.cell.settle();
+        assert.equal(caption().textContent, "Clicked 3", "The button's handler is bound once the component has turned over");
+        assert.ok(frame.contentDocument.querySelector("fluid-sfc > template"), "The SFC's source is left in the document");
+        assert.deepEqual(frameWindow.fluid.undefinedLayers().map(record => record.message), [], "No layer is left undefined");
+        frame.remove();
+    } else {
+        assert.expect(0);
+    }
+});
+
+QUnit.test("A document is not booted where fluidSuppressBoot is set", async function (assert) {
+    // Only a real browser loads and runs a frame's page. The page sets fluidSuppressBoot before Infusion loads, as a
+    // social.wiki document opened directly does, whose copy alone is to be booted - Infusion is loaded, but the page's
+    // inline SFC is not acquired, its script not injected, and its element not rendered
+    if (typeof(window.getComputedStyle) === "function") {
+        const frame = document.createElement("iframe");
+        const loaded = new Promise(resolve => frame.onload = resolve);
+        frame.src = new URL("../testData/suppressed-boot/index.html", location.href).href;
+        document.body.appendChild(frame);
+        await loaded;
+        // Allow time for any boot which ought not to happen
+        await new Promise(resolve => setTimeout(resolve, 200));
+        const frameWindow = frame.contentWindow;
+        const frameDocument = frame.contentDocument;
+        assert.equal(typeof(frameWindow.fluid?.bootDocument), "function", "Infusion is loaded");
+        assert.notOk(frameDocument.querySelector(".suppressed-rendered"), "The page's element is not rendered");
+        assert.notOk(frameWindow.fluid.sfcStore["fluid.tests.suppressedCounter"], "The page's inline SFC is not acquired");
+        const injected = [...frameDocument.querySelectorAll("script")].filter(script => script.text.includes("fluid.tests.suppressedCounter")
+            && !script.closest("fluid-sfc"));
+        assert.equal(injected.length, 0, "No script of the SFC is injected");
+        frame.remove();
+    } else {
+        assert.expect(0);
+    }
+});
+
 QUnit.test("A layer which the markup defines loads its SFC for its template", async function (assert) {
     // Only a real browser loads and runs a frame's page. The page's markup defines the layer, as a static build writes
     // an SFC's script, so that the layer is never demanded - its SFC must be loaded once its template is awaited. A

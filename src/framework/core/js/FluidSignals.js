@@ -970,19 +970,41 @@ const $fluidSignalsScope = function (fluid) {
                 cell._prePendingState = null;
             }
             if (!earlyCutoff) {
+                // A marking never lowers a cell's state - one passed on as a source goes pending is made with
+                // CacheCheck, and may reach a cell already made dirty by another source, e.g. the effect rendering a
+                // view whose tree has been rebuilt, as its component turned over, whilst a condition it reads went
+                // pending. Were the cell lowered to CacheCheck, and that recorded as its state before going pending, it
+                // would bypass its computation once the condition resolved unchanged, as if nothing else had changed -
+                // see the effect's shouldBypass in fluid.cell.disposableEffect - and the rebuilt tree would never be
+                // rendered, leaving the elements of the tree it replaced bound to effects which the rebuild disposed
+                const newState = Math.max(cell._state, state);
                 if (fromPending || toPending && cell._prePendingState === null) {
-                    cell._prePendingState = state;
+                    cell._prePendingState = newState;
                 }
-                cell._state = state;
-                cell._dirtyFrom = dirtyFrom;
+                // The cell keeps the source which made it dirty, if this marking would have lowered it
+                if (state >= cell._state) {
+                    cell._dirtyFrom = dirtyFrom;
+                }
+                cell._state = newState;
             } else {
                 // A pending value which resolved to its stale value restores it - a cell with no pending value, e.g.
-                // one never yet computed, has none to restore
+                // one never yet computed, has none to restore. Nor has a cell which went unavailable before it ever held
+                // a value, e.g. a computation allocated afresh as its component turned over, whose first run met the
+                // pending value: it must be computed, rather than "restored" to undefined
+                let uncomputed = false;
                 if (fluid.isUnavailable(cell._value)) {
-                    cell._value = cell._value.staleValue;
+                    if (cell._value.staleValue === undefined) {
+                        uncomputed = true;
+                    } else {
+                        cell._value = cell._value.staleValue;
+                    }
                 }
-                if (cell._isEffect) {
+                // A free computation is not spared either: it was run with the pending value itself rather than its stale
+                // value, and must be run again now that it has resolved - were it merely checked, its sources being
+                // clean, it would keep what it computed from the pending value
+                if (cell._isEffect || uncomputed || cell._inEdges?.some(edge => edge.isFree)) {
                     cell._state = CacheDirty;
+                    cell._dirtyFrom = dirtyFrom;
                 }
             }
             markedSources.push(cell);
@@ -1176,25 +1198,67 @@ const $fluidSignalsScope = function (fluid) {
         }
     };
 
+    /**
+     * Release the async iterator delivering values into a cell, if there is one - it is returned, so that e.g. a
+     * generator's `finally` block runs, and anything it delivers afterwards is ignored. Called once the cell is
+     * abandoned, e.g. by its component turning over or being destroyed, since the iterator would otherwise run on
+     * - see fluid.disposeLayerEffects
+     * @param {Cell} cell - The cell
+     */
+    fluid.cell.releaseIterable = function (cell) {
+        const iterable = cell._iterable;
+        if (iterable) {
+            cell._iterable = null;
+            if (typeof(iterable.return) === "function") {
+                fluid.cell.untracked(() => iterable.return()).catch(e => fluid.log("Error returning released iterator: ", e));
+            }
+        }
+    };
+
+    /**
+     * Deliver the values of an async iterator, as returned by an asynchronous computation, into a cell. The iterator
+     * is pulled untracked: its body, e.g. that of an async generator, runs whenever it is pulled - the first time within
+     * the update of the cell, and later in whatever update is then in progress - and what it reads there forms no part
+     * of the computation's dependencies, which are its arguments. Were its reads tracked, they would be taken as
+     * dependencies of whichever cell was then updating - e.g. reads of a component proxy it was passed, which would
+     * leave the cell, or a view rendering it, waiting on what its own update had read. An iterator superseded by a
+     * later run of the computation is returned, so that e.g. a generator's `finally` block runs, and anything it
+     * delivers afterwards is ignored.
+     * @param {Cell} cell - The cell receiving the iterator's values
+     * @param {Object} inEdge - The edge whose computation returned the iterator
+     * @param {AsyncIterator} iterable - The iterator
+     */
     fluid.cell.bindIterable = function (cell, inEdge, iterable) {
+        const previous = cell._iterable;
+        cell._iterable = iterable;
+        if (previous && previous !== iterable && typeof(previous.return) === "function") {
+            fluid.cell.untracked(() => previous.return()).catch(e => fluid.log("Error returning superseded iterator: ", e));
+        }
+        const isCurrent = () => cell._iterable === iterable;
         const bindIterable = nextIt => {
             nextIt.then(res => {
-                if (!res.done || res.value !== undefined) {
-                    fluid.cell.updateComplete(res.value, cell);
-                }
-                if (!res.done) {
-                    fluid.invokeLater(() => {
-                        bindIterable(iterable.next());
-                    });
+                if (isCurrent()) {
+                    if (!res.done || res.value !== undefined) {
+                        fluid.cell.updateComplete(res.value, cell);
+                    }
+                    if (!res.done) {
+                        fluid.invokeLater(() => {
+                            if (isCurrent()) {
+                                bindIterable(fluid.cell.untracked(() => iterable.next()));
+                            }
+                        });
+                    }
                 }
             }, e => {
-                fluid.cell.updateComplete(fluid.unavailable(e), cell);
+                if (isCurrent()) {
+                    fluid.cell.updateComplete(fluid.unavailable(e), cell);
+                }
             });
         };
         if (!fluid.isPending(cell._value)) {
             fluid.cell.setPending(cell, cell._value);
         }
-        bindIterable(iterable.next());
+        bindIterable(fluid.cell.untracked(() => iterable.next()));
     };
 
     // Currently very plain compared to old core's processSignalArgs but may include flattening etc. again in future

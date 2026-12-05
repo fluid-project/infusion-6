@@ -14,9 +14,17 @@
 
 fluid.def("fluid.sourceView", {
     $layers: "fluid.component",
+    // Key bindings preceding, and so overriding, CodeMirror's default keymap - by key in CodeMirror's notation, the name of
+    // a command of @codemirror/commands, or null to remove the binding - see fluid.codemirror6.resolveKeyBindings
+    keyBindings: {
+        // Kill to the end of the line, as in Emacs and macOS
+        "Ctrl-k": "deleteToLineEnd",
+        // Delete the whole line, in place of deleting the word before the cursor
+        "Ctrl-Backspace": "deleteLine"
+    },
     controller: {
         $bindable: {
-            bind: "fluid.sourceView.bind({self}.view.renderedContainer)",
+            bind: "fluid.sourceView.bind({self}.view.renderedContainer, {self}.keyBindings)",
             unbind: "fluid.sourceView.unbind({boundValue})"
         }
     }
@@ -53,7 +61,8 @@ fluid.sourceView.blockLinesField = fluid.sourceView.CM.StateField.define({
  * @return {Object} The CodeMirror language extension
  */
 fluid.sourceView.languageOf = function (path) {
-    return path.endsWith(".vue") ? fluid.sourceView.CM.vue() : path.endsWith(".json") ? fluid.sourceView.CM.json() : fluid.sourceView.CM.markdown();
+    // An HTML document is read as Vue's language reads an SFC - its markup, and its scripts and styles within it
+    return path.endsWith(".vue") || path.endsWith(".html") ? fluid.sourceView.CM.vue() : path.endsWith(".json") ? fluid.sourceView.CM.json() : fluid.sourceView.CM.markdown();
 };
 
 /**
@@ -268,29 +277,34 @@ fluid.sourceView.templateCompletions = function (getScope) {
 
 /**
  * Make the source view in its rendered container - a CodeMirror 6 editor, and a hidden <textarea> mirroring its text.
- * What happens in it is announced as DOM events on the container, which bubble: "fluidsourcechange" {text} on each
- * edit; "fluidsourcecursor" {line, pos} as the cursor moves; "fluidsourcepaste" {text} and
- * "fluidsourcedrop" {files}, cancelable, a listener preventing the default to take the paste or drop, e.g. a widget
+ * What happens in it is announced as DOM events on the container, which bubble: "fluidsourcechange" {text, tag} on each
+ * edit, `tag` the view's own, which its host may set to name what it shows; "fluidsourcecursor" {line, pos} as the cursor moves; "fluidsourcepaste" {text} and
+ * "fluidsourcedrop" {files, tag}, cancelable, a listener preventing the default to take the paste or drop, e.g. a widget
  * held on the clipboard as PTF; and "fluidsourcesite" {site, templateScope}, into whose detail a listener writes what is
  * known of the site, for completing links - see `linkCompletions` - and of the component rendering the source, for
  * completing its template's references - see `templateCompletions`
  * @param {Element} parent - The view's rendered container
+ * @param {Object<String, String|Function|null>} [keyBindings] - Key bindings overriding CodeMirror's defaults - see
+ * fluid.codemirror6.resolveKeyBindings
  * @return {Object} The view - `setText(text)`, `getText()`, `setLanguage(path)`, `showBlock({startLine, endLine})`,
  * `showPosition(pos)`, `selection()`, `insertBlock(text)`, `focus()`, `view`, the CodeMirror view, and `mirror`, the
  * hidden <textarea>
  */
-fluid.sourceView.bind = function (parent) {
+fluid.sourceView.bind = function (parent, keyBindings) {
     const announce = (type, detail, cancelable) => {
         const event = new CustomEvent(type, {bubbles: true, cancelable: !!cancelable, detail});
         parent.dispatchEvent(event);
         return event;
     };
-    const onChange = text => announce("fluidsourcechange", {text});
+    // Each edit and drop carries the view's tag, as it stands as the announcement is made - see `tag` below
+    // eslint-disable-next-line no-use-before-define
+    const onChange = text => announce("fluidsourcechange", {text, tag: that.tag});
     const onCursor = (line, pos) => announce("fluidsourcecursor", {line, pos});
     const getSite = () => announce("fluidsourcesite", {site: null, templateScope: null}).detail.site;
     const getScope = () => announce("fluidsourcesite", {site: null, templateScope: null}).detail.templateScope;
     const onPaste = text => announce("fluidsourcepaste", {text}, true).defaultPrevented;
-    const onDrop = files => announce("fluidsourcedrop", {files}, true).defaultPrevented;
+    // eslint-disable-next-line no-use-before-define
+    const onDrop = files => announce("fluidsourcedrop", {files, tag: that.tag}, true).defaultPrevented;
     const language = new fluid.sourceView.CM.Compartment();
     const mirror = document.createElement("textarea");
     mirror.className = "fluid-edit-source-mirror";
@@ -317,7 +331,7 @@ fluid.sourceView.bind = function (parent) {
                 fluid.sourceView.CM.EditorView.lineWrapping,
                 fluid.sourceView.CM.autocompletion({override: [fluid.sourceView.linkCompletions(getSite), fluid.sourceView.layerCompletions(getSite),
                     fluid.sourceView.templateCompletions(getScope)], icons: false}),
-                fluid.sourceView.CM.keymap.of([...fluid.sourceView.CM.completionKeymap, ...fluid.sourceView.CM.defaultKeymap, ...fluid.sourceView.CM.historyKeymap, ...fluid.sourceView.CM.searchKeymap, fluid.sourceView.CM.indentWithTab]),
+                fluid.sourceView.CM.keymap.of([...fluid.sourceView.CM.resolveKeyBindings(fluid.unwrapProxy(keyBindings)), ...fluid.sourceView.CM.completionKeymap, ...fluid.sourceView.CM.defaultKeymap, ...fluid.sourceView.CM.historyKeymap, ...fluid.sourceView.CM.searchKeymap, fluid.sourceView.CM.indentWithTab]),
                 language.of(fluid.sourceView.CM.markdown()),
                 fluid.sourceView.blockLinesField,
                 // A paste may be taken by the extension, e.g. a widget held on the clipboard as PTF
@@ -389,7 +403,10 @@ fluid.sourceView.bind = function (parent) {
     // the bridge keeps out of the page while the page's tree claims the head as it boots (see bridge.js)
     [...document.head.querySelectorAll("style")].filter(style => /\.cm-editor|\.cm-scroller/.test(style.textContent))
         .forEach(style => style.setAttribute("data-fluid-edit-ui", ""));
-    const that = {view, mirror};
+    // `tag` - what the view shows, as its host names it, e.g. one of several texts it switches between. Announced with
+    // each edit and drop, so that a host acting on one later, e.g. by a $method deferred whilst its arguments are pending,
+    // knows what the edit was of, rather than reading what the view shows by then
+    const that = {view, mirror, tag: null};
     that.getText = () => view.state.doc.toString();
     that.setText = function (text) {
         const current = that.getText();

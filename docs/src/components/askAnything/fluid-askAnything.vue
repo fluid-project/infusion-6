@@ -151,7 +151,7 @@ fluid.def("fluid.askAnything", {
     login: {
         $method: {
             func: "fluid.askAnything.login",
-            args: ["{self}.state"]
+            args: ["{self}.state", "{0}:event"]
         }
     },
     logout: {
@@ -368,13 +368,16 @@ fluid.askAnything.chooseModel = function (state, e) {
 };
 
 /**
- * Derive the proxy token from the typed password and remember it. Whether the password is correct is only discovered
- * on the first send.
+ * Derive the proxy token from the typed password and remember it, moving the focus to the direction, which is then shown,
+ * so that the user may type their request at once. Whether the password is correct is only discovered on the first send.
  * @param {Object} state - The panel's reactive state
+ * @param {Event} [event] - The submission of the login form
  * @return {Promise} A promise which resolves once the token has been derived
  */
-fluid.askAnything.login = async function (state) {
+fluid.askAnything.login = async function (state, event) {
     const password = state.password;
+    // Read before the token is awaited, after which the event no longer has a current target
+    const panel = event?.currentTarget?.closest?.(".ask-anything") || null;
     if (password && !state.busy) {
         state.busy = true;
         state.loginError = "";
@@ -383,12 +386,32 @@ fluid.askAnything.login = async function (state) {
             fluid.askAnything.writeStored("token", token);
             state.password = "";
             state.token = token;
+            if (panel) {
+                fluid.askAnything.focusDirection(panel);
+            }
         } catch (e) {
             state.loginError = "Could not derive a token from the password: " + e.message;
         } finally {
             state.busy = false;
         }
     }
+};
+
+/**
+ * Move the focus to the panel's direction once it is shown - it is hidden whilst a password is needed, and shown once the
+ * panel has rendered the token's arrival, a frame or more later
+ * @param {Element} panel - The panel's element
+ * @param {Number} [tries] - How many more frames to wait for it to be shown
+ */
+fluid.askAnything.focusDirection = function (panel, tries = 20) {
+    requestAnimationFrame(() => {
+        const direction = panel.querySelector(".ask-anything-direction");
+        if (direction && !direction.classList.contains("ask-anything-hidden")) {
+            direction.focus();
+        } else if (tries > 0) {
+            fluid.askAnything.focusDirection(panel, tries - 1);
+        }
+    });
 };
 
 /**
@@ -651,7 +674,7 @@ fluid.askAnything.receiveOffer = function (state, event) {
         </div>
         <!-- Shown and hidden by class rather than $if, so that each retains its DOM state, e.g. a half-typed direction -->
         <!-- A form, as browsers expect of a password field, submitted by Enter or the button, and never sent anywhere -->
-        <form class="ask-anything-login" @class="ask-anything-hidden:@{hasToken}" @onsubmit.prevent="{self}.login()">
+        <form class="ask-anything-login" @class="ask-anything-hidden:@{hasToken}" @onsubmit.prevent="{self}.login({0})">
             <div class="ask-anything-login-prompt">Enter the password for the AI service:</div>
             <div class="ask-anything-row">
                 <!-- Not shown - names the account for a password manager, which saves the password under it -->

@@ -1,0 +1,109 @@
+# social-wiki
+
+Pages of [social.wiki](https://social.wiki) rendered and edited live by Infusion 6, in place of Vue - at present one, a
+**MyPage**: a social.wiki profile page, laid out by its owner from widgets. Grown from the proof of concept of
+`a-scratch/social.wiki` - see its `workplan.md` (§14) and `social-wiki-template-embedding.md`.
+
+## The page as its own model
+
+A social.wiki site's version is one document, held in Graffiti, with no companion files and no URL of its own - and a
+page cannot read its own source text. So the page carries the raw materials it is built from, and rebuilds its own text
+from them, never serialising what it renders, in the manner of Webstrates:
+- its header and two columns are markdown, held in `<script type="text/markdown">` materials, holding widgets as islands
+  and free markdown between them; the split between the columns is a CSS rule, the material `<style id="sw-split">`;
+- its SFCs, inline as `<fluid-sfc>`, are materials too - edited in place, they are redefined live, and written back;
+- the generator (`js/swPage.js`), the first of the page's scripts, notes what was parsed, and rebuilds the page from it
+  with the current text of its materials. Publish hands the text rebuilt to social.wiki's Edit lens, as its draft.
+
+Whilst its owner edits it live ("Edit live", set apart from social.wiki's own Edit link), each column is edited in place
+by Infusion's block editor; a widget is dragged into a column from a palette, as a canned PTF document - landing before or
+after a widget dragged over its top or bottom edge, in its place over its middle - or moved in the source; a bar between
+the columns sets their split; and an element which is not rich text, e.g. a card or a heading, is given a font and
+colours from a bar shown over it as it is clicked, written as a rule of the material `<style id="sw-styles">`.
+"Edit source" discloses a panel docked beside the page's `<body>`, outside it, as in wend, a resize bar setting it off: the
+source of the header, the columns, the styles and the page's SFCs, by tabs, and, from the sparkles at its foot, "Ask me
+anything", conversing with an AI about the page and its widgets - layers it defines are added to the page as SFCs.
+
+## Making a copy your own
+
+Whose page it is - the account whose profile, friends, guestbook and mixtapes it shows, and who alone may edit it live -
+is one line of data in its head, not code:
+
+    <script type="application/json" id="sw-owner">"did:plc:..."</script>
+
+A signed-in visitor who is not the owner is offered "Adopt this page", which does this for them: the page as it stands,
+with their DID as its owner, is handed to social.wiki's Edit lens as the draft of a new site, which they name as they
+publish it (`sw.profilePage.adopt`). Otherwise, publish a copy under a site name of your own with your DID there - by hand in the Edit lens,
+or with `hydrateForGraffiti.js --publish --owner <your DID>`. Your DID is shown by
+`await new Graffiti().handleToActor("<handle>.graffiti.actor")` in any social.wiki page. The page's root component is
+`sw.profilePage` itself, which reads it.
+
+## Layout
+
+- `pages/mypage.html` - the page, in its standard representation: its SFCs imported by `<fluid-import>` from `sfc/`
+  through the module `%social-wiki`, and its own scripts from `js/`, each marked `data-sw-inline`.
+- `pages/mypage-hydrated.html` - the page hydrated for Graffiti, as social.wiki would hold it: every SFC inlined as a
+  `<fluid-sfc>`, and every script marked `data-sw-inline` inlined. Generated - see below.
+- `sfc/` - one Single File Component for each layer, named for it as Infusion derives a layer's name from its file's:
+  - `sw-profilePage.vue` - the page: its members held in Graffiti (profile, Trust, guestbook, top friends, mixtapes),
+    its layout, its editing, its template and its style; and its parts, `sw-profilePage-*.vue`;
+  - `sw-profilePage-editPanel.vue` - the panel editing the page as source, docked beside its body, with "Ask me
+    anything"; `sw-profilePage-styleBar.vue` - the bar giving elements which are not rich text a font and colours;
+  - `sw-widget-*.vue` - the widgets which may be placed in the layout: About me (with the bio, edited in place), Name,
+    Message me, Trust, Top friends, Mixtapes, Guestbook, and Card - a title and free markdown of the owner's own, e.g.
+    a status, or what is playing.
+- `js/swPage.js` - the page's own build; `js/sw-graffiti.js` - the adapter onto Graffiti, its declarative queries, and
+  writes shown at once and committed once idle; `js/sw-markdown.js` - markdown pipelines configured by options.
+- `js/inlineSFCs.js` - the hydration for Graffiti, a pure transformation of text, run in node, or in the browser as
+  `sw.inlineSFCs`; `js/hydrateForGraffiti.js` - runs it in node.
+- `test/` - the page's test (`mypage-test.js`), its support, and the harness server.
+
+## Hydrating for Graffiti
+
+A manual step for now, to move eventually into a lens:
+
+    node packages/social-wiki/js/hydrateForGraffiti.js packages/social-wiki/pages/mypage.html
+
+writes `pages/mypage-hydrated.html`. Paths are resolved as Infusion resolves them: `%infusion-6/...` in this checkout,
+`%social-wiki/...` in this package, and any other relative to the page.
+
+## Publishing, and previewing with this checkout
+
+The page boots Infusion by `FluidBoot.js`, which also loads its further scripts, named by their modules in its
+`data-fluid-scripts`, and imports its SFCs by `<fluid-import>`, also by module - `%infusion-6/...` and `%social-wiki/...`.
+
+    node packages/social-wiki/js/hydrateForGraffiti.js packages/social-wiki/pages/mypage.html \
+        --publish --owner did:plc:... [--cdn <root>] [--inline]
+
+writes `pages/mypage-published.html` (`js/publishPage.js`): both modules named at a CDN - by default jsDelivr's copy of
+this repository at the tag of its package.json's version - the kernel as social.wiki's, and the owner the given DID. Its
+own small scripts are inlined; its SFCs only with `--inline`, so that otherwise it refers to them by module. Paste it into
+a social.wiki Edit lens.
+
+Wherever it runs, a host on the developer's own machine may override its modules with checkouts - Infusion's
+equivalent of `moduleOverrides.json5`. The kernel tells each frame, before its scripts run, the origin of the window
+hosting it (`window.guard.id`, a JSON array whose first member is that origin). Where that origin is `localhost`,
+`127.0.0.1` or `[::1]`, `js/swDevHost.js` names the host's `moduleOverrides.json5`, which `FluidBoot.js` honours: it
+boots the checkout of Infusion named there, and every other module named is acquired at the checkout's root
+(`fluid.acquireModules`). Hosted elsewhere, e.g. at https://social.wiki, nothing is looked for. To preview with this
+checkout in socialwiki's `vite preview` on :5173, copy `moduleOverrides.localhost.json5` to
+`../socialwiki/dist/moduleOverrides.json5`; every edit to an SFC or script here is then seen on the Edit lens's Refresh.
+
+The bootstrap fetched from the CDN must be one which honours a host's overrides - Infusion 6.8.0 or later. Until that is
+tagged, pass `--cdn` the root of one which is, e.g. jsDelivr's copy of a pushed commit,
+`https://cdn.jsdelivr.net/gh/fluid-project/infusion-6@<commit>/`.
+
+## Testing
+
+    node packages/social-wiki/test/mypage-test.js
+
+serves this checkout and the built `dist` of a socialwiki checkout beside it (`../socialwiki/dist`), whose test kernel,
+`init-test.js`, backs Graffiti with GraffitiLocal in the browser - no guard, no network. It runs the page in its standard
+representation, then hydrated, from memory, and checks its layout, Trust committed to Graffiti, the page rebuilding its
+own text to a fixed point, the layout edited live, its source, its SFCs redefined in place, and cards.
+
+## Not yet
+
+- Infusion and markdown-it are named by this checkout's paths, and the kernel by the test kernel's - a page published to
+  social.wiki names them by absolute URLs, e.g. on a CDN, and the kernel as `https://social.wiki/init.js`.
+- The package is not yet a workspace of Infusion's root `package.json`, which would change its `package-lock.json`.

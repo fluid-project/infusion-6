@@ -1082,9 +1082,11 @@ const fluidViewScope = function (fluid) {
      */
     fluid.acquireModules = function (dokkument, root) {
         const moduleNodes = fluid.querySelectorAll(root, "fluid-module");
+        // The roots of modules overridden by a page in development, recorded by FluidBoot.js from moduleOverrides.json5
+        const overrides = globalThis.fluidModuleOverrides || {};
         const entries = moduleNodes.map(node => {
             const id = node.attrs.id;
-            const rawSrc = node.attrs.src;
+            const rawSrc = overrides[id] || node.attrs.src;
             const origSrc = fluid.deSlash(rawSrc);
             const abs = fluid.isAbsolutePath(origSrc);
             const src = abs ? origSrc : fluid.deSlash(new URL(origSrc, dokkument.location.href).href);
@@ -1143,6 +1145,44 @@ const fluidViewScope = function (fluid) {
             .forEach(([layerName]) => fluid.subscribeDocToInjections(layerName, dokkument));
 
         return importMap;
+    };
+
+    /**
+     * Acquire the Single File Components held inline in a document, each in a `<fluid-sfc layer="...">` element, as the
+     * text of the `<template>` element which is its child, e.g.
+     *     <fluid-sfc layer="my.counter"><template>
+     *         <script>fluid.def("my.counter", {...});</script>
+     *         <template><div>@{count}</div></template>
+     *         <style>...</style>
+     *     </template></fluid-sfc>
+     * This is the transport for a page which must be a single file, e.g. a document of social.wiki, which may have no
+     * companion files to import. The outer `<template>` holds the SFC inert: its scripts are not run nor its styles
+     * applied as the page is parsed, and the `</script>` its text contains, which would end a `<script>` holding it as
+     * text, is harmless. The SFC is then loaded just as one imported by `<fluid-import>`, its injections bound into the
+     * document at once, as for an import bearing `eager`. The element is left in the document, so that a page serialised
+     * from its live DOM still holds its source.
+     * Since the SFC is read through the browser's parser, its markup is normalised as any HTML is - e.g. the names of
+     * attributes are folded to lower case.
+     * @param {Document} dokkument - The document holding the elements, into which their SFCs' injections are bound
+     * @return {String[]} The names of the layers whose SFCs were acquired
+     */
+    fluid.acquireInlineSFCs = function (dokkument) {
+        const elements = [...dokkument.querySelectorAll("fluid-sfc")];
+        const url = fluid.documentLocation(dokkument)?.href;
+        return elements.map(element => {
+            const layerName = element.getAttribute("layer");
+            const template = [...element.children].find(child => child.tagName === "TEMPLATE");
+            let togo = null;
+            if (!layerName || !template) {
+                fluid.log(fluid.logLevel.FAIL, "Error in document structure: a <fluid-sfc> needs a layer attribute and " +
+                    "a <template> child holding its SFC: ", element);
+            } else {
+                fluid.loadSFCText(layerName, template.innerHTML, url);
+                fluid.subscribeDocToInjections(layerName, dokkument);
+                togo = layerName;
+            }
+            return togo;
+        }).filter(layerName => layerName !== null);
     };
 
     /**
@@ -2519,7 +2559,8 @@ const fluidViewScope = function (fluid) {
      * Resolve the model site to which a template reference bound to an attribute could write back a user's change.
      * A write beneath a member sourced from another site is directed upstream, as for a write through the component
      * proxy - see `fluid.lensedWriteSite`. A site holding a signal product such as `$compute` is not writeable - although
-     * a linked member of a reactive root is, since its link only writes into it.
+     * a linked member of a reactive root is, since its link only writes into it, and a `$lens` is, together with any
+     * path within it, since a write to it is applied to its source through its backward arc - see fluid.findLensSite.
      * @param {Signal} token - The live reference bound to the attribute, as resolved by `fluid.fetchContextReference`
      * @return {Site|null} The writeable site, or `null` if there is none
      */
@@ -2528,12 +2569,12 @@ const fluidViewScope = function (fluid) {
         const site = fluid.isSignal(sited) && sited.$variety === "$sitedRef" ? fluid.lensedWriteSite(sited.site) : null;
         // Refuse a write to a computed member, or to any path within one, which would otherwise replace the member
         // with a writable value holding only the path written, detaching it from its inputs. A reactive root is
-        // writable throughout, so the search ends at one
+        // writable throughout, as is a lens, so the search ends at either
         let isProduct = false;
         if (site) {
             for (let i = 1; i <= site.segs.length; ++i) {
                 const rec = fluid.get(site.shadow.shadowMap, [...site.segs.slice(0, i), $m]);
-                if (rec?.reactiveRoot) {
+                if (rec?.reactiveRoot || rec?.handlerRecord?.key === "$lens") {
                     break;
                 } else if (rec?.signalRecord && rec.handlerRecord !== fluid.reactiveLinkExpanderRecord) {
                     isProduct = true;
@@ -3107,11 +3148,13 @@ const fluidViewScope = function (fluid) {
     /**
      * Parse the condition of an element bearing `@if` in a template into a signal for its truth. The condition is an
      * expression as interpolated by `@{...}`, which may also be written enclosed in `@{` and `}` - a context reference,
-     * a function call or a bare path - optionally preceded by `!` to negate it. As for `$if`, an unavailable value is
-     * false.
+     * a function call or a bare path - optionally preceded by `!` to negate it. An unavailable value is not taken as
+     * false: the condition short-circuits, and is itself unavailable, whereupon the element is left as it stands - shown
+     * if it was shown, and omitted if it was omitted - until the condition is known. A value pending, e.g. one fetched as
+     * its component turns over, therefore neither removes the element nor inserts its alternative in the meantime
      * @param {String} condition - The value of the `@if` attribute
      * @param {Shadow} shadow - The shadow of the component against which the condition is resolved
-     * @return {Signal<Boolean>} A signal for the truth of the condition
+     * @return {Signal<Boolean>} A signal for the truth of the condition, which is unavailable whilst its value is
      */
     fluid.parseBlockCondition = function (condition, shadow) {
         const trimmed = condition.trim();
@@ -3120,9 +3163,36 @@ const fluidViewScope = function (fluid) {
         const exp = body.startsWith("@{") && body.endsWith("}") ? body.substring(2, body.length - 1).trim() : body;
         const signal = fluid.templateTokenSignal(fluid.parseAtExpression(exp), shadow);
         return fluid.cell(undefined, {name: `@if condition ${condition} at path ${shadow.path}`}).computed(value => {
-            const truthy = !!value && !fluid.isUnavailable(value);
+            const truthy = !!value;
             return negate ? !truthy : truthy;
-        }, [signal], {mapArg: fluid.deproxyAndDesignal, isFree: true});
+        }, [signal], {mapArg: fluid.deproxyAndDesignal});
+    };
+
+    /**
+     * Determine whether an element of a template bearing `@if` or `@else`, or omitted since its member is removed, is
+     * absent from the rendered markup - see fluid.blockPresence
+     * @param {VNode} vnode - The element
+     * @return {Boolean} `true` if the element is absent
+     */
+    fluid.isAbsentBlock = function (vnode) {
+        return vnode.presenceSignal !== undefined && !vnode.presenceSignal.get();
+    };
+
+    /**
+     * Allocate the signal by which the rendering decides whether an element bearing `@if` or `@else` is present. Its
+     * condition is unavailable whilst its value is - but the rendering of the template holding it must go on: an effect
+     * which read the condition itself would be skipped whilst it was unavailable, so that a single condition pending,
+     * e.g. as its component turns over, would hold up the rendering of the whole view, and with it the binding of every
+     * element it renders afresh. The rendering therefore reads this free signal, which follows the condition whilst it
+     * is known, and otherwise leaves the element as it stands - present if its block was shown when its condition was
+     * last known
+     * @param {Signal<Boolean>} condition - The element's condition, which may be unavailable
+     * @param {Function} isShown - Returns `true` if the element's block was shown when its condition was last known
+     * @return {Signal<Boolean>} A signal for whether the element is present, which is always available
+     */
+    fluid.blockPresence = function (condition, isShown) {
+        return fluid.cell(undefined, {name: `presence for ${condition.name}`}).computed(value =>
+            fluid.isUnavailable(value) ? isShown() : !!value, [condition], {isFree: true});
     };
 
     /**
@@ -3437,7 +3507,10 @@ const fluidViewScope = function (fluid) {
             const view = {
                 $component: {
                     container: vnode.elementSignal,
-                    parentTemplate
+                    // Held in a cell, as by fluid.templateSlotRecord, since the markup is not configuration - were it
+                    // supplied bare it would be expanded as such, and an attribute of the element whose value begins
+                    // with "{", e.g. the handler of @onclick="{self}.hit()", would be resolved as a reference
+                    parentTemplate: fluid.cell(parentTemplate, {name: `parentTemplate of template block ${memberName} at path ${shadow.path}`})
                 }
             };
             // An element bearing @id renders its member just as it would without @if - otherwise its markup is
@@ -3457,12 +3530,29 @@ const fluidViewScope = function (fluid) {
             vnode.ifSignal = vnode.blockCondition;
             vnode.blockKey = memberName;
             const pushShadow = idValue ? shadow : selfShadow;
+            // Whether each block was shown when its condition was last known, keyed by member - held on the shadow
+            // rather than the vnode, since a fresh activation of the template, e.g. as the component turns over, makes
+            // fresh vnodes whilst the block's member, and its element, remain
+            const shownBlocks = pushShadow.shownBlocks ||= Object.create(null);
+            vnode.presenceSignal = fluid.blockPresence(vnode.ifSignal, () => !!shownBlocks[memberName]);
             const blockEffect = fluid.cell.effect(function () {
-                if (vnode.ifSignal.get()) {
-                    fluid.pushPotentia(pushShadow, memberName, [templateRecord]);
+                const condition = vnode.ifSignal.get();
+                let togo;
+                if (fluid.isUnavailable(condition)) {
+                    // Whilst the condition is unavailable the block is left as it stands - see fluid.parseBlockCondition.
+                    // The effect returns the condition, so that whilst it is pending the effect is pending too, holding
+                    // open the fit in which it was pulled - fluid.cell.settle, and hence a static rendering, then waits
+                    // for it, rather than finding the graph settled with the element's fate undecided
+                    togo = condition;
                 } else {
-                    fluid.withdrawTemplateRecord(pushShadow, memberName);
+                    shownBlocks[memberName] = !!condition;
+                    if (condition) {
+                        fluid.pushPotentia(pushShadow, memberName, [templateRecord]);
+                    } else {
+                        fluid.withdrawTemplateRecord(pushShadow, memberName);
+                    }
                 }
+                return togo;
             }, [], {name: `@${vnode.blockKind} block effect for member ${memberName} at path ${pushShadow.path}`});
             blockEffect.$variety = "templateBlock";
             templateEffects.push(blockEffect);
@@ -3482,6 +3572,7 @@ const fluidViewScope = function (fluid) {
             delete vnode.children;
             vnode.attrs = {};
             vnode.ifSignal = fluid.removedMemberCondition;
+            vnode.presenceSignal = fluid.removedMemberCondition;
             vnode.blockKey = memberName;
             removedNames.push(memberName);
             const withdrawEffect = fluid.cell.effect(function () {
@@ -4130,8 +4221,7 @@ const fluidViewScope = function (fluid) {
         // It may be undefined because this is a joint to a subcomponent as applied in fluid.processAttributeDirective
         if (vnode.children !== undefined) {
             // An element bearing @if is omitted whilst its condition is false, and its node is then not reused
-            const isAbsent = vchild => vchild.ifSignal !== undefined && !vchild.ifSignal.get();
-            const vchildren = vnode.children.filter(vchild => !isAbsent(vchild)).flatMap(fluid.expandFragmentSlot);
+            const vchildren = vnode.children.filter(vchild => !fluid.isAbsentBlock(vchild)).flatMap(fluid.expandFragmentSlot);
             const nodes = fluid.assignChildNodes(element, vchildren);
             fluid.placeChildNodes(element, vchildren, nodes);
             element.flPatched = true;
@@ -4741,7 +4831,8 @@ const fluidViewScope = function (fluid) {
      * This function performs the following steps:
      * - On document load, it acquires all `<fluid-module>` elements and registers them, together with the modules
      *   located by any of their module maps, which are first fetched.
-     * - It processes all `<fluid-import>` elements to build the import map and initiate SFC loading.
+     * - It processes all `<fluid-import>` elements to build the import map and initiate SFC loading, and loads the SFCs
+     *   held inline in `<fluid-sfc>` elements - see `fluid.acquireInlineSFCs`.
      * - It returns an effect that tracks and instantiates self-booting components found in the document.
      *
      * @param {Document} dokkument - The document to boot the Fluid framework within.
@@ -4749,6 +4840,7 @@ const fluidViewScope = function (fluid) {
      */
     fluid.bootDocument = function (dokkument) {
         fluid.applyOnLoad(() => {
+            fluid.acquireInlineSFCs(dokkument);
             const modules = fluid.acquireModules(dokkument, dokkument.documentElement);
             const mapUrls = Object.values(modules).map(rec => rec.mapUrl).filter(mapUrl => mapUrl);
             if (mapUrls.length === 0) {

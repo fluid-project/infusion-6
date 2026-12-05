@@ -1424,7 +1424,7 @@ QUnit.test("Destroyed resolveRoot component withdrawn from root scope", function
     assert.deepEqual(fluid.unwrapProxy(reader.read), ["first"], "Root-resolved component resolved");
     first.destroy();
     fluid.cell.stabilize();
-    assert.ok(fluid.isUnavailable(reader.read), "Reference unavailable once root-resolved component is destroyed");
+    assert.unavailableRead(() => reader.read, "Reference unavailable once root-resolved component is destroyed");
     const second = fluid.tests.rootResolved({notes: ["second"]});
     fluid.cell.stabilize();
     assert.deepEqual(fluid.unwrapProxy(reader.read), ["second"], "Existing reference resolves to fresh root-resolved component");
@@ -1897,6 +1897,438 @@ QUnit.test("Missing method arguments resolve to undefined", function (assert) {
     that.destroy();
 });
 
+// A method whose argument is pending defers its invocation until the argument is available, returning a promise for its
+// result - and one whose argument has failed is not invoked
+
+fluid.tests.deferredMethodLog = [];
+
+fluid.def("fluid.tests.deferredMethod", {
+    $layers: "fluid.component",
+    // Pending until the test resolves it
+    fetched: "$compute:fluid.tests.deferredMethod.fetch({self}.fetchKey)",
+    fetchKey: 1,
+    failing: "$compute:fluid.tests.deferredMethod.fail()",
+    act: {
+        $method: {
+            func: (value, extra) => {
+                fluid.tests.deferredMethodLog.push({value, extra, sources: fluid.cell.ambientSources});
+                return "acted on " + value;
+            },
+            args: ["{self}.fetched", "{0}:extra"]
+        }
+    },
+    actOnFailure: {
+        $method: {
+            func: value => fluid.tests.deferredMethodLog.push({value}),
+            args: ["{self}.failing"]
+        }
+    }
+});
+
+fluid.tests.deferredMethod.resolvers = [];
+
+fluid.tests.deferredMethod.fetch = key => new Promise(resolve => fluid.tests.deferredMethod.resolvers.push(() => resolve("value " + key)));
+
+fluid.tests.deferredMethod.fail = () => Promise.reject(new Error("Could not fetch"));
+
+// A free computation is run whilst its argument is unavailable, receiving it as it stands - e.g. to disable a control
+// whilst what it acts on is pending, which a computation short-circuiting to an unavailable value cannot express, since
+// an attribute bound to an unavailable value is removed
+
+fluid.def("fluid.tests.freeCompute", {
+    $layers: "fluid.component",
+    loaded: "$compute:fluid.tests.freeCompute.load()",
+    disabled: {
+        $compute: {
+            func: loaded => fluid.isUnavailable(loaded),
+            args: ["{self}.loaded"],
+            isFree: true
+        }
+    },
+    bound: "$compute:fluid.tests.freeCompute.describe({self}.loaded)"
+});
+
+fluid.tests.freeCompute.resolvers = [];
+
+fluid.tests.freeCompute.load = () => new Promise(resolve => fluid.tests.freeCompute.resolvers.push(() => resolve("loaded")));
+
+fluid.tests.freeCompute.describe = loaded => "Value " + loaded;
+
+QUnit.test("A free computation is run whilst its argument is unavailable", async function (assert) {
+    fluid.tests.freeCompute.resolvers.length = 0;
+    const that = fluid.tests.freeCompute();
+    fluid.cell.stabilize();
+    assert.equal(fluid.peekMember(that, "disabled"), true, "The free computation runs with the pending argument");
+    assert.ok(fluid.isUnavailable(fluid.peekMember(that, "bound")), "A computation which is not free short-circuits");
+    fluid.tests.freeCompute.resolvers.splice(0).forEach(resolve => resolve());
+    await fluid.cell.settle();
+    assert.equal(fluid.peekMember(that, "disabled"), false, "The free computation runs again once its argument is available");
+    assert.equal(fluid.peekMember(that, "bound"), "Value loaded", "The computation which is not free runs once its argument is available");
+    that.destroy();
+});
+
+QUnit.test("A proxy onto a frozen unavailable value reports its own properties as they are", function (assert) {
+    // A cell not yet computed holds fluid.cell.initialUnavailable, which is frozen - a proxy onto it, as made for any
+    // unavailable value read through a component, must report its read-only properties faithfully, as the language
+    // requires, rather than as further unavailable values
+    const proxy = fluid.unavailableProxy(fluid.cell.initialUnavailable);
+    assert.equal(proxy.variety, "config", "The variety of the frozen value is reported as it is");
+    assert.ok(fluid.isConfigUnavailable(proxy), "The proxy is classified by its variety");
+    assert.ok(fluid.isUnavailable(proxy.value.name), "Any other path into it is unavailable");
+});
+
+fluid.def("fluid.tests.peekNested", {
+    $layers: "fluid.component",
+    owner: "Ada",
+    record: {activity: "Trust", account: "{self}.owner", nested: {who: "{self}.owner"}}
+});
+
+QUnit.test("fluid.peekMember resolves the references within a member", function (assert) {
+    const that = fluid.tests.peekNested();
+    fluid.cell.stabilize();
+    assert.deepEqual(fluid.peekMember(that, "record"), {activity: "Trust", account: "Ada", nested: {who: "Ada"}},
+        "A member holding references is read with their values, at any depth");
+    assert.equal(JSON.stringify(fluid.peekMember(that, "record")), JSON.stringify({activity: "Trust", account: "Ada", nested: {who: "Ada"}}),
+        "It is plain data, which serialises as it is");
+    that.destroy();
+});
+
+// A value written into a component is stored as plain data - a proxy read from a component, whether written itself or
+// held within fresh arrays and plain objects at any depth, is unwrapped, lest the component hold a view of a site rather
+// than a value, which written beneath the site it fronts would refer to itself
+
+fluid.def("fluid.tests.proxyWrites", {
+    $layers: "fluid.component",
+    store: {$reactiveRoot: {items: [{name: "first"}, {name: "second"}]}},
+    copied: null,
+    nested: null
+});
+
+QUnit.test("A proxy written into a component is unwrapped, at the top level and at any depth", function (assert) {
+    const that = fluid.tests.proxyWrites();
+    fluid.cell.stabilize();
+    that.copied = that.store.items[0];
+    that.nested = {outer: {list: [that.store.items[1], {plain: true}]}};
+    fluid.cell.stabilize();
+    const copied = fluid.unwrapProxy(that.copied);
+    const nested = fluid.unwrapProxy(that.nested);
+    assert.deepEqual(copied, {name: "first"}, "A proxy written itself is stored as the value it fronts");
+    assert.strictEqual(fluid.unwrapProxy(copied), copied, "It is plain data, not a proxy");
+    assert.deepEqual(nested, {outer: {list: [{name: "second"}, {plain: true}]}}, "A proxy held at depth is stored as the value it fronts");
+    assert.strictEqual(fluid.unwrapProxy(nested.outer.list[0]), nested.outer.list[0], "It is plain data, not a proxy");
+    // Written back beneath the site it fronts, which as a proxy would refer to itself
+    that.store = {items: that.store.items.filter(item => item.name === "first")};
+    fluid.cell.stabilize();
+    assert.deepEqual(fluid.peekMember(that, "store"), {items: [{name: "first"}]}, "Material written back beneath its own site reads as plain data");
+    that.destroy();
+});
+
+// The material of a layer's definition is mat-forming - proxied wherever it is read, and written as a reactive root is,
+// by an immutable update of the member holding it - and the definition itself is frozen as it is defined, so that it is
+// never altered - see a-scratch/reports/nested-writes-to-plain-material.md
+
+fluid.def("fluid.tests.frozenMaterial", {
+    $layers: "fluid.component",
+    materials: {a: "x", b: "y"},
+    list: [1, 2],
+    joined: {
+        $compute: {
+            func: materials => materials.a + "/" + materials.b,
+            args: ["{self}.materials"]
+        }
+    },
+    listLength: {
+        $compute: {
+            func: list => list.length,
+            args: ["{self}.list"]
+        }
+    }
+});
+
+QUnit.test("A write within the material of a layer's definition is applied to the component, leaving the definition unaltered", function (assert) {
+    const that = fluid.tests.frozenMaterial();
+    fluid.cell.stabilize();
+    that.materials.a = "NEW";
+    that.list.push(3);
+    fluid.cell.stabilize();
+    assert.equal(fluid.peekMember(that, "joined"), "NEW/y", "A write within plain material is applied, and notifies what reads it");
+    assert.equal(fluid.peekMember(that, "listLength"), 3, "A mutating method of a plain array is applied, and notifies what reads it");
+    assert.deepEqual(fluid.def("fluid.tests.frozenMaterial").materials, {a: "x", b: "y"}, "The definition is unaltered");
+    assert.ok(Object.isFrozen(fluid.def("fluid.tests.frozenMaterial").materials), "The definition is frozen");
+    const other = fluid.tests.frozenMaterial();
+    fluid.cell.stabilize();
+    assert.deepEqual(fluid.peekMember(other, "materials"), {a: "x", b: "y"}, "Another instance starts from the definition");
+    other.destroy();
+    that.destroy();
+});
+
+// Array material is proxied as an array - the proxy passes Array.isArray, and is spread by Array.prototype.flat, as
+// fluid.definedLayers spreads the candidates it is given
+
+fluid.def("fluid.tests.arrayMaterial", {
+    $layers: "fluid.component",
+    candidates: ["fluid.tests.arrayMaterial.absent", "fluid.component"],
+    chosen: "$compute:fluid.firstDefinedLayer({self}.candidates)",
+    state: {$reactiveRoot: {list: [1, 2]}}
+});
+
+QUnit.test("Array material read through a proxy is an array", function (assert) {
+    const that = fluid.tests.arrayMaterial();
+    fluid.cell.stabilize();
+    assert.ok(fluid.unwrapProxy(that.candidates) !== that.candidates, "Plain array material is read as a proxy");
+    assert.ok(Array.isArray(that.candidates), "It passes Array.isArray");
+    assert.ok(Array.isArray(that.state.list), "As does an array within a reactive root");
+    assert.deepEqual([that.candidates].flat(), ["fluid.tests.arrayMaterial.absent", "fluid.component"], "It is spread by flat");
+    assert.deepEqual(fluid.peekMember(that, "chosen"), ["fluid.component"], "A computation given it spreads it so");
+    that.destroy();
+});
+
+// A member holding definition material stays mat-forming once written whole - its merged material is then the cell of the
+// live layer holding what was written, yet a write within it is still applied to the component
+
+QUnit.test("A member of definition material written whole is still written within", function (assert) {
+    const that = fluid.tests.frozenMaterial();
+    fluid.cell.stabilize();
+    that.materials = {a: "p", b: "q"};
+    fluid.cell.stabilize();
+    assert.equal(fluid.peekMember(that, "joined"), "p/q", "The member written whole");
+    that.materials.a = "r";
+    fluid.cell.stabilize();
+    assert.ok(fluid.unwrapProxy(that.materials) !== that.materials, "It is still read through a proxy");
+    assert.equal(fluid.peekMember(that, "joined"), "r/q", "A write within it is applied, and notifies what reads it");
+    that.destroy();
+});
+
+// A key absent from material merged from several layers reads as undefined, as one absent from any plain object would
+
+fluid.def("fluid.tests.mergedStanzas", {
+    $layers: "fluid.component",
+    stanzas: {intro: {order: 10, text: "base"}, docs: {order: 20, documentation: true}}
+});
+
+fluid.def("fluid.tests.mergedStanzasDerived", {
+    $layers: "fluid.tests.mergedStanzas",
+    stanzas: {intro: {text: "derived"}}
+});
+
+QUnit.test("A key absent from material merged from several layers reads as undefined", function (assert) {
+    const that = fluid.tests.mergedStanzasDerived();
+    fluid.cell.stabilize();
+    assert.deepEqual(fluid.unwrapProxy(that.stanzas).intro, {order: 10, text: "derived"}, "The material merged");
+    assert.strictEqual(that.stanzas.intro.documentation, undefined, "An absent key reads as undefined, not as unavailable");
+    that.destroy();
+});
+
+// Frozen material read through a proxy is reported faithfully - a proxy onto it, whose target is a signal holding a
+// configurable property of the same name, e.g. `name`, must not report the material's own as non-configurable
+
+fluid.def("fluid.tests.frozenNamed", {
+    $layers: "fluid.component",
+    store: {$reactiveRoot: {items: [{name: "first"}]}},
+    copied: null
+});
+
+QUnit.test("Frozen material whose keys a signal also holds is read through a proxy", function (assert) {
+    const that = fluid.tests.frozenNamed();
+    fluid.cell.stabilize();
+    assert.deepEqual(Object.entries(that.store.items[0]), [["name", "first"]], "Its properties are enumerated through the proxy");
+    that.copied = that.store.items[0];
+    fluid.cell.stabilize();
+    assert.deepEqual(fluid.peekMember(that, "copied"), {name: "first"}, "It is copied into another member");
+    that.destroy();
+});
+
+// A method's argument which is a path into one of its invocation's own arguments, e.g. {0}.detail.tag, is resolved afresh
+// for each invocation - a reference into a local context is never cached, lest every invocation be given the value of
+// the first. A value so delivered which looks like configuration, e.g. a reference, is delivered as it is
+
+fluid.def("fluid.tests.pathIntoArgument", {
+    $layers: "fluid.component",
+    record: {
+        $method: {
+            func: (tag, text) => fluid.tests.pathIntoArgument.seen.push([tag, text]),
+            args: ["{0}.detail.tag", "{0}.detail.text"]
+        }
+    }
+});
+
+fluid.tests.pathIntoArgument.seen = [];
+
+QUnit.test("A path into a method's argument is resolved afresh for each invocation", function (assert) {
+    const seen = fluid.tests.pathIntoArgument.seen;
+    seen.length = 0;
+    const that = fluid.tests.pathIntoArgument();
+    fluid.cell.stabilize();
+    const tags = ["right", "sfc:sw.profilePage", "$compute:fluid.identity(1)", "{self}.record"];
+    tags.forEach((tag, i) => that.record({detail: {tag, text: "text " + i}}));
+    assert.deepEqual(seen, tags.map((tag, i) => [tag, "text " + i]), "Each invocation receives its own argument's values, delivered as they are");
+    that.destroy();
+});
+
+// Invocations of a method deferred whilst its arguments are pending act in turn, each on the world as the one before
+// left it - two clicks on a toggle whilst what it toggles is loading turn it on and then off, rather than both acting
+// on the value first loaded
+
+fluid.def("fluid.tests.deferredToggle", {
+    $layers: "fluid.component",
+    source: 0,
+    log: [],
+    // Pending until the test resolves it, whenever source changes - as a value written to and fetched again from a store
+    on: "$compute:fluid.tests.deferredToggle.fetch({self}.source)",
+    toggle: "$method:fluid.tests.deferredToggle.toggle({self}, {self}.on)"
+});
+
+fluid.tests.deferredToggle.resolvers = [];
+
+fluid.tests.deferredToggle.fetch = source => new Promise(resolve => fluid.tests.deferredToggle.resolvers.push(() => resolve(source % 2 === 1)));
+
+fluid.tests.deferredToggle.toggle = (self, on) => {
+    self.log = [...self.log, on];
+    self.source = on ? 0 : 1;
+};
+
+/**
+ * Resolve every value pending for fluid.tests.deferredToggle, and let what awaits them run
+ */
+fluid.tests.deferredToggle.resolveAll = async function () {
+    fluid.tests.deferredToggle.resolvers.splice(0).forEach(resolve => resolve());
+    await new Promise(resolve => setTimeout(resolve, 0));
+    fluid.cell.stabilize();
+};
+
+QUnit.test("Invocations of a method deferred whilst its arguments are pending act in turn", async function (assert) {
+    fluid.tests.deferredToggle.resolvers.length = 0;
+    const that = fluid.tests.deferredToggle();
+    fluid.cell.stabilize();
+    const first = that.toggle();
+    const second = that.toggle();
+    assert.ok(fluid.isPromise(first) && fluid.isPromise(second), "Both invocations are deferred whilst the value is pending");
+    assert.deepEqual(fluid.peekMember(that, "log"), [], "Neither has acted");
+    await fluid.tests.deferredToggle.resolveAll();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.deepEqual(fluid.peekMember(that, "log"), [false], "The first acts on the value first loaded, turning it on");
+    assert.ok(fluid.isUnavailable(fluid.peekMember(that, "on")), "The value is fetched afresh, and pending again");
+    await fluid.tests.deferredToggle.resolveAll();
+    await second;
+    assert.deepEqual(fluid.peekMember(that, "log"), [false, true], "The second acts on the value the first left, turning it off");
+    // Read, so that the value is fetched afresh - nothing else here depends on it
+    assert.ok(fluid.isUnavailable(fluid.peekMember(that, "on")), "The value is fetched afresh once more");
+    await fluid.tests.deferredToggle.resolveAll();
+    assert.equal(fluid.peekMember(that, "on"), false, "The value is left off");
+    assert.equal(that.toggle(), undefined, "Once none are deferred and the value is available, an invocation acts at once");
+    assert.deepEqual(fluid.peekMember(that, "log"), [false, true, false], "It acts on the current value");
+    await fluid.tests.deferredToggle.resolveAll();
+    that.destroy();
+});
+
+// The async iterator of a computation is returned once it is superseded by a later run of the computation, or its cell
+// is abandoned by its component being destroyed, rather than running on
+
+fluid.tests.streamingMember = {running: 0, started: 0};
+
+fluid.def("fluid.tests.streaming", {
+    $layers: "fluid.component",
+    stream: "$compute:fluid.tests.streaming.stream({self}.label)",
+    label: "first"
+});
+
+/**
+ * A stream which delivers one value and then waits for changes indefinitely, as a query does. It is written as an
+ * iterator rather than an async generator, since a generator awaiting cannot be returned until it next yields
+ * @param {String} label - A label for the values it delivers
+ * @return {AsyncIterator<String>} The stream
+ */
+fluid.tests.streaming.stream = function (label) {
+    const record = fluid.tests.streamingMember;
+    record.running++;
+    record.started++;
+    let delivered = false;
+    let returned = false;
+    let wake = null;
+    return {
+        [Symbol.asyncIterator]() {
+            return this;
+        },
+        next() {
+            let togo;
+            if (returned) {
+                togo = Promise.resolve({done: true, value: undefined});
+            } else if (!delivered) {
+                delivered = true;
+                togo = Promise.resolve({done: false, value: label + " 1"});
+            } else {
+                togo = new Promise(resolve => wake = resolve);
+            }
+            return togo;
+        },
+        return() {
+            if (!returned) {
+                returned = true;
+                record.running--;
+                if (wake) {
+                    wake({done: true, value: undefined});
+                }
+            }
+            return Promise.resolve({done: true, value: undefined});
+        }
+    };
+};
+
+QUnit.test("The iterator of a superseded or abandoned asynchronous computation is returned", async function (assert) {
+    const record = fluid.tests.streamingMember;
+    record.running = 0;
+    record.started = 0;
+    const that = fluid.tests.streaming();
+    fluid.cell.stabilize();
+    assert.equal(await fluid.contextRefToPromise("{self}.stream", that), "first 1", "The stream delivers its first value");
+    assert.equal(record.running, 1, "One iterator is running");
+    // The first write to label both turns the component over and changes the computation's argument
+    that.label = "second";
+    fluid.cell.stabilize();
+    assert.equal(await fluid.contextRefToPromise("{self}.stream", that), "second 1", "The stream delivers the first value of its new run");
+    assert.equal(record.started, 2, "A fresh iterator was started");
+    assert.equal(record.running, 1, "The superseded iterator was returned");
+    that.label = "third";
+    fluid.cell.stabilize();
+    assert.equal(await fluid.contextRefToPromise("{self}.stream", that), "third 1", "The stream delivers the first value of a later run");
+    assert.equal(record.running, 1, "The iterator superseded by a later run was returned");
+    that.destroy();
+    // Destruction completes as the graph is next stabilised
+    fluid.cell.stabilize();
+    assert.equal(record.running, 0, "The iterator of a destroyed component's computation was returned");
+});
+
+QUnit.test("A method whose argument is pending is invoked once it is available", async function (assert) {
+    fluid.tests.deferredMethodLog.length = 0;
+    fluid.tests.deferredMethod.resolvers.length = 0;
+    const that = fluid.tests.deferredMethod();
+    fluid.cell.stabilize();
+    const result = fluid.cell.withAmbientSource("dom", () => that.act("first"))();
+    assert.ok(fluid.isPromise(result), "Invoked whilst its argument is pending, the method returns a promise");
+    assert.equal(fluid.tests.deferredMethodLog.length, 0, "The method's function is not invoked whilst its argument is pending");
+    fluid.tests.deferredMethod.resolvers.splice(0).forEach(resolve => resolve());
+    assert.equal(await result, "acted on value 1", "The promise resolves with the function's result");
+    assert.equal(fluid.tests.deferredMethodLog.length, 1, "The function is invoked once its argument is available");
+    const invocation = fluid.tests.deferredMethodLog[0];
+    assert.equal(invocation.value, "value 1", "The function receives the argument's value");
+    assert.equal(invocation.extra, "first", "The function receives the arguments supplied by the caller");
+    assert.ok(invocation.sources?.includes("dom"), "The deferred invocation carries the sources of the update requesting it");
+    assert.equal(that.act("second"), "acted on value 1", "Invoked whilst its argument is available, the method is invoked at once");
+
+    fluid.tests.deferredMethodLog.length = 0;
+    const failed = that.actOnFailure();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const failedNow = that.actOnFailure();
+    assert.ok(fluid.isUnavailable(failedNow), "Invoked whilst its argument has failed, the method returns an unavailable value");
+    assert.equal(fluid.tests.deferredMethodLog.length, 0, "The function is not invoked with a failed argument");
+    // The first invocation found the argument pending, and was deferred - its promise resolves with the failure, rather
+    // than rejecting, which would go unhandled by a caller discarding it, e.g. a DOM event handler
+    assert.ok(fluid.isPromise(failed), "Invoked whilst its argument was pending, the method returned a promise");
+    assert.ok(fluid.isUnavailable(await failed), "Once the argument fails, the promise resolves with the unavailable value");
+    assert.equal(fluid.tests.deferredMethodLog.length, 0, "The function was never invoked with a failed argument");
+    that.destroy();
+});
+
 // Method arguments resolving to structures should be returned unchanged
 
 fluid.tests.structuredArgLog = [];
@@ -2156,7 +2588,7 @@ QUnit.test("Injected component reference - FLUID-7020", function (assert) {
     assert.equal(that.reader.byMember, "inner", "Injected component resolves by its injected member name");
     assert.equal(that.reader.byNickName, "inner", "Injected component resolves by its layer's nickname");
     assert.equal(that.reader.byLayerName, "inner", "Injected component resolves by its layer name");
-    assert.ok(fluid.isUnavailable(that.reader.byOriginalName), "Injected component does not resolve by its member name at its original site");
+    assert.unavailableRead(() => that.reader.byOriginalName, "Injected component does not resolve by its member name at its original site");
     assert.equal(that.plainValue, "inner", "Reference to a plain value resolves to that value");
     ["plainValue", "selfRef"].forEach(member => {
         assert.undefined(shadow.childComponents[member], `Reference at member ${member} not designating an injectable component is not injected`);
@@ -2165,11 +2597,11 @@ QUnit.test("Injected component reference - FLUID-7020", function (assert) {
     that.original.inner.destroy();
     fluid.cell.stabilize();
     assert.ok(fluid.isDestroyedShadow(innerShadow), "Original component destroyed");
-    assert.ok(fluid.isUnavailable(that.injected), "Injected member is unavailable once its component is destroyed");
+    assert.unavailableRead(() => that.injected, "Injected member is unavailable once its component is destroyed");
     assert.undefined(shadow.childComponents.injected, "Injected component is no longer recorded as a child of its new parent");
     assert.undefined(fluid.globalInstantiator.pathToComponent[injectedPath], "Injected component is no longer recorded at its injected path");
-    assert.ok(fluid.isUnavailable(that.reader.byMember), "Injected member name no longer resolves");
-    assert.ok(fluid.isUnavailable(that.reader.byNickName), "Injected component's layer nickname no longer resolves");
+    assert.unavailableRead(() => that.reader.byMember, "Injected member name no longer resolves");
+    assert.unavailableRead(() => that.reader.byNickName, "Injected component's layer nickname no longer resolves");
     that.destroy();
 });
 
@@ -2187,7 +2619,7 @@ QUnit.test("Injected component reference withdrawn when its record changes - FLU
     fluid.cell.stabilize();
     assert.equal(that.injected, that.other, "Freshly referenced component is injected");
     assert.equal(that.reader.byMember, "other", "Injected member name resolves to freshly injected component");
-    assert.ok(fluid.isUnavailable(that.reader.byNickName), "Formerly injected component's layer nickname no longer resolves");
+    assert.unavailableRead(() => that.reader.byNickName, "Formerly injected component's layer nickname no longer resolves");
     assert.equal(fluid.globalInstantiator.pathToComponent[injectedPath], otherShadow, "Freshly injected component recorded at the injected path");
     assert.notOk(innerShadow.injectedPaths[injectedPath], "Formerly injected component no longer records the injected path");
     assert.notOk(fluid.isDestroyed(that.original.inner), "Formerly injected component is not destroyed");
@@ -2567,7 +2999,7 @@ QUnit.test("Avatars accumulate the material a layer brings to a component - FLUI
     assert.ok(merged.$layers.includes("fluid.tests.avatar.marker"), "Avatar accumulates the layers of its parents");
     assert.equal(merged.fromBase, "base", "Avatar accumulates the members of its parents");
     assert.deepEqual({...merged.preferredSize}, {w: 100, h: 50}, "Avatar's own member overrides its parent's placeholder");
-    assert.ok(fluid.isUnavailable(avatar.hostValue), "Member depending on a missing prerequisite is unavailable");
+    assert.unavailableRead(() => avatar.hostValue, "Member depending on a missing prerequisite is unavailable");
     assert.equal(avatar.fromBase, "base", "Avatar is otherwise a regular component");
 
     const linker = fluid.tests.avatar.linker();
@@ -2629,7 +3061,7 @@ QUnit.test("Avatars are inert, expose computed members and are destroyed with th
     fluid.cell.stabilize();
     const shadow = avatar[fluid.proxySymbol].shadow;
     assert.ok(shadow.inert, "Avatar is inert");
-    assert.ok(fluid.isUnavailable(avatar.hostValue), "Member depending on a missing prerequisite is unavailable");
+    assert.unavailableRead(() => avatar.hostValue, "Member depending on a missing prerequisite is unavailable");
     assert.deepEqual({...avatar.preferredSize}, {w: 30, h: 60}, "Computed member is readable from the avatar");
     assert.equal(fluid.avatarMerged("fluid.tests.avatar.computedSize").preferredSize, "$compute:fluid.tests.avatar.size({self}.width)",
         "Merged structure holds the raw record");
@@ -2639,7 +3071,7 @@ QUnit.test("Avatars are inert, expose computed members and are destroyed with th
     assert.ok(fluid.isUnavailable(missingAvatar), "Avatar of an undefined layer is unavailable");
     assert.undefined(fluid.unavailableComponentMap.get()[missingAvatar[fluid.proxySymbol].shadow.path],
         "Unavailable avatar is not tracked as holding up the system");
-    assert.ok(fluid.isUnavailable(avatar.bound), "Bindable is not bound when read");
+    assert.unavailableRead(() => avatar.bound, "Bindable is not bound when read");
     assert.deepEqual(fluid.tests.avatar.log, [], "Avatar allocates no effects and binds nothing");
     assert.notOk(fluid.avatarMerged("fluid.tests.avatar.derived").$layers.includes("fluid.tests.avatar.linked"),
         "Linkage held by an avatar is not registered");
@@ -2791,12 +3223,12 @@ fluid.def("fluid.tests.selfReference.outer", {
 QUnit.test("Reference designating its own value is unavailable rather than cycling", function (assert) {
     const that = fluid.tests.selfReference.outer();
     fluid.cell.stabilize();
-    const bounds = fluid.deSignal(that.inner.bounds);
+    const bounds = fluid.peekMember(that.inner, "bounds");
     assert.ok(fluid.isUnavailable(bounds), "Self-reference is unavailable");
     assert.ok(fluid.unavailableToCauses(fluid.unProxy(bounds))[0].message.includes("Reference {self}.bounds at path bounds refers to its own value"),
         "Self-reference described");
-    assert.ok(fluid.isUnavailable(fluid.deSignal(that.inner.doubled)), "Unavailability propagates to dependents");
-    assert.ok(fluid.isUnavailable(fluid.deSignal(that.whole.part)), "Reference to a value including its own site is unavailable");
+    assert.ok(fluid.isUnavailable(fluid.peekMember(that.inner, "doubled")), "Unavailability propagates to dependents");
+    assert.ok(fluid.isUnavailable(fluid.peekMember(that, "whole.part")), "Reference to a value including its own site is unavailable");
     assert.equal(fluid.deSignal(that.bounds), 5, "Outer member unaffected");
     assert.ok(fluid.segsOverlap(["a", "b"], ["a"]) && fluid.segsOverlap(["a"], ["a", "b"]) && !fluid.segsOverlap(["a", "b"], ["a", "c"]),
         "Overlapping paths detected");
@@ -3258,27 +3690,29 @@ fluid.def("fluid.tests.sourced", {
     $layers: "fluid.component",
     hash: {$reactiveRoot: {pane: "intro"}},
     plain: "a",
-    log: [],
     rootEffect: {
         $effect: {
-            func: (log, pane) => log.push("root:" + pane),
-            args: ["{self}.log", "{self}.hash.pane"],
+            func: pane => fluid.tests.sourced.log.push("root:" + pane),
+            args: ["{self}.hash.pane"],
             excludeSource: "hash"
         }
     },
     plainEffect: {
         $effect: {
-            func: (log, plain) => log.push("plain:" + plain),
-            args: ["{self}.log", "{self}.plain"],
+            func: plain => fluid.tests.sourced.log.push("plain:" + plain),
+            args: ["{self}.plain"],
             excludeSource: "hash"
         }
     }
 });
 
+// What the effects saw - held outside the component, whose own material is never mutated in place
+fluid.tests.sourced.log = [];
+
 QUnit.test("Writes to component members with an excluded source are not delivered to effects", function (assert) {
-    const that = fluid.tests.sourced({log: []});
+    const that = fluid.tests.sourced();
     fluid.cell.stabilize();
-    const log = that.log;
+    const log = fluid.tests.sourced.log;
     log.length = 0;
     fluid.cell.withAmbientSource("hash", () => {
         that.hash.pane = "solow";
@@ -3303,7 +3737,6 @@ fluid.def("fluid.tests.storyPage", {
     hash: {$reactiveRoot: {pane: "intro"}},
     panes: ["intro", "history", "solow"],
     activeSection: 0,
-    userChoices: [],
     listenPaneHash: {
         $effect: {
             func: (self, pane, panes) => {
@@ -3315,17 +3748,20 @@ fluid.def("fluid.tests.storyPage", {
     activePane: "$compute:fluid.identity({self}.activeSection)",
     updatePaneHash: {
         $effect: {
-            func: (userChoices, activePane) => userChoices.push(activePane),
-            args: ["{self}.userChoices", "{self}.activePane"],
+            func: activePane => fluid.tests.storyPage.userChoices.push(activePane),
+            args: ["{self}.activePane"],
             excludeSource: "hash"
         }
     }
 });
 
+// The user's choices - held outside the component, whose own material is never mutated in place
+fluid.tests.storyPage.userChoices = [];
+
 QUnit.test("A write made by an effect inherits the source of the change which triggered it - FLUID-5498", function (assert) {
-    const that = fluid.tests.storyPage({userChoices: []});
+    const that = fluid.tests.storyPage();
     fluid.cell.stabilize();
-    const userChoices = that.userChoices;
+    const userChoices = fluid.tests.storyPage.userChoices;
     userChoices.length = 0;
     fluid.cell.withAmbientSource("hash", () => {
         that.hash.pane = "solow";
@@ -3670,8 +4106,7 @@ fluid.def("fluid.tests.writeThroughSource", {
             $layers: "fluid.component",
             pane: "{writeThroughSource}.state.pane",
             region: "{writeThroughSource}.state.region",
-            panes: [],
-            record: "$effect:fluid.tests.writeThroughSource.record({self}, {self}.pane)"
+            record: "$effect:fluid.tests.writeThroughSource.record({self}.pane)"
         }
     },
     items: {
@@ -3685,9 +4120,13 @@ fluid.def("fluid.tests.writeThroughSource", {
     }
 });
 
-fluid.tests.writeThroughSource.record = (that, pane) => that.panes.push(pane);
+// The panes the reader saw - held outside it, since a component's own material is never mutated in place
+fluid.tests.writeThroughSource.panes = [];
+
+fluid.tests.writeThroughSource.record = pane => fluid.tests.writeThroughSource.panes.push(pane);
 
 QUnit.test("A write to a member defined by a reference is applied to its source", function (assert) {
+    fluid.tests.writeThroughSource.panes.length = 0;
     const that = fluid.tests.writeThroughSource();
     fluid.cell.stabilize();
     const reader = that.reader;
@@ -3698,7 +4137,7 @@ QUnit.test("A write to a member defined by a reference is applied to its source"
     that.state.pane = "solow";
     fluid.cell.stabilize();
     assert.equal(reader.pane, "solow", "Member still follows its source after being written");
-    assert.deepEqual([...reader.panes], ["intro", "history", "solow"], "Each value seen once");
+    assert.deepEqual([...fluid.tests.writeThroughSource.panes], ["intro", "history", "solow"], "Each value seen once");
     reader.region = "north";
     fluid.cell.stabilize();
     assert.deepEqual({...that.state}, {pane: "solow", region: "north"}, "Write to a member the source lacks adds it to the source");
@@ -3901,9 +4340,9 @@ QUnit.test("A cell holding the proxy of a member whose material becomes unavaila
     }
     assert.ok(!(updated instanceof Error), "Cell updates without failing once the member's material is unavailable - " + updated);
     assert.ok(fluid.isUnavailable(updated), "Proxy of the member reads as unavailable");
-    assert.ok(fluid.isUnavailable(store.store), "Updating the cell leaves the store's own unavailable value as it was");
+    assert.unavailableRead(() => store.store, "Updating the cell leaves the store's own unavailable value as it was");
     assert.equal(fluid.deproxyUnavailable(updated).variety, "pending", "The unavailable value fronted by the member's proxy is recovered");
-    assert.equal(fluid.deproxyUnavailable(store.store).message, "Store is being loaded",
+    assert.equal(fluid.peekMember(store, "store").message, "Store is being loaded",
         "The unavailable value fronted by a proxy onto the material of a component is recovered");
     store.store = {lower: 2, upper: 8};
     fluid.cell.stabilize();
@@ -4348,20 +4787,23 @@ QUnit.test("A $transient member holds state outside the reactive graph", functio
 fluid.def("fluid.tests.debouncedEffect", {
     $layers: "fluid.component",
     value: 0,
-    runs: [],
     apply: {
         $effect: {
-            func: (that, value) => that.runs.push(value),
-            args: ["{self}", "{self}.value"],
+            func: value => fluid.tests.debouncedEffect.runs.push(value),
+            args: ["{self}.value"],
             debounce: 30
         }
     }
 });
 
+// The runs of the effect - held outside the component, whose own material is never mutated in place
+fluid.tests.debouncedEffect.runs = [];
+
 QUnit.test("A debounced effect runs once its arguments have rested, with their latest values", async function (assert) {
-    const that = fluid.tests.debouncedEffect({runs: []});
+    const runs = fluid.tests.debouncedEffect.runs;
+    runs.length = 0;
+    const that = fluid.tests.debouncedEffect();
     fluid.cell.stabilize();
-    const runs = fluid.unwrapProxy(that.runs);
     that.value = 1;
     fluid.cell.stabilize();
     that.value = 2;
@@ -4466,7 +4908,8 @@ QUnit.test("A refinement is retracted with its injecting site, and resolves refe
         view: {$component: {colour: "{umbrella}.note"}}
     });
     fluid.cell.stabilize();
-    assert.ok(fluid.isUnavailable(refining.view) || refining.view === undefined || !refining.view.colour,
+    const refinedView = fluid.peekMember(refining, "view");
+    assert.ok(fluid.isUnavailable(refinedView) || refinedView === undefined || !refinedView.colour,
         "With no reference to inject, a refinement has no target - nothing is constructed from options naming no layers");
     refining.destroy();
 

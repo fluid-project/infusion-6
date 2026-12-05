@@ -40,6 +40,8 @@ module.exports = [{
         "tests/test-core/browser/js/qunit-browser-runner.js",
         "tests/test-core/qunit/js/fqunit-*.js",
         "extension/test/**/*.js",
+        // The harness of the social.wiki proof of concept - see a-scratch/social.wiki/workplan.md
+        "a-scratch/social.wiki/poc/node/**/*.js",
         "packages/eslint-config-infusion-6/**/*.js",
         "packages/eslint-plugin-fluid-lint/**/*.js",
         "packages/fluid-lint/build.js",
@@ -54,7 +56,9 @@ module.exports = [{
         "packages/wend/js/pages.js",
         "packages/wend/js/site.js",
         "packages/wend/js/siteModel.js",
-        "packages/wend/js/trace.js"
+        "packages/wend/js/trace.js",
+        "packages/social-wiki/js/hydrateForGraffiti.js",
+        "packages/social-wiki/test/**/*.js"
     ],
     ...infusion.node
 }, {

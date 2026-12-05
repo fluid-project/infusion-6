@@ -120,10 +120,21 @@ harness.scenario("Cutting, pasting and dropping widgets and images into a post",
     const afterCut = await sourceSatisfying(post, source => !source.includes("counter-1"));
     expect(!afterCut.includes("fluid-layers=\"fluid.demos.counter\""), "Cutting the counter removes it from the source");
 
-    // 2. Paste it back, the caret amid a paragraph
-    const target = await post.evaluate(() => {
-        const element = [...document.querySelectorAll("p[data-fluid-block=\"editable\"]")].filter(p => p.textContent.trim().split(/\s+/).length > 8)[2];
-        element.focus();
+    // 2. Paste it back, the caret amid a paragraph. The cut is seen in the source before the block editor has marked
+    // the blocks of the source rendered afresh, which it does on a later frame - until it has, the paragraph chosen may
+    // be one about to be replaced, or not yet editable, and so unable to take the focus, whereupon the paste would be
+    // made into the page's body, and ignored. So the paragraph is chosen, and focused, once it can hold the focus
+    const target = await post.evaluate(async () => {
+        const choose = () => [...document.querySelectorAll("p[data-fluid-block=\"editable\"]")].filter(p => p.textContent.trim().split(/\s+/).length > 8)[2];
+        let element = null;
+        for (let frame = 0; frame < 120 && !(element && element.isConnected && document.activeElement === element); ++frame) {
+            await new Promise(resolve => requestAnimationFrame(resolve));
+            element = choose();
+            element?.focus();
+        }
+        if (document.activeElement !== element) {
+            throw new Error("No editable paragraph took the focus");
+        }
         const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
         const node = walker.nextNode();
         const at = node.nodeValue.indexOf(" ", Math.floor(node.nodeValue.length / 2));
@@ -152,9 +163,17 @@ harness.scenario("Cutting, pasting and dropping widgets and images into a post",
 
     // 2a. Drop it again, as a tldraw arena drags a widget out - wrapped as the one component of its document, carried
     // under a type of its own - onto a later paragraph
-    const draggedIn = await post.evaluate(ptf => {
+    // As for the paste, the paragraph is chosen once the blocks rendered afresh after the paste are settled - one which
+    // has stayed in the document across a frame - since a drop onto one about to be replaced reaches no editor
+    const draggedIn = await post.evaluate(async ptf => {
         const wrapped = fluid.ptf.encode([{kind: "component", filename: "shape:dragged", parts: fluid.ptf.decode(ptf)}]);
-        const element = [...document.querySelectorAll("p[data-fluid-block=\"editable\"]")].filter(p => p.textContent.trim().split(/\s+/).length > 8)[3];
+        const choose = () => [...document.querySelectorAll("p[data-fluid-block=\"editable\"]")].filter(p => p.textContent.trim().split(/\s+/).length > 8)[3];
+        let element = null, previous = undefined;
+        for (let frame = 0; frame < 120 && !(element && element === previous && element.isConnected); ++frame) {
+            previous = element;
+            await new Promise(resolve => requestAnimationFrame(resolve));
+            element = choose();
+        }
         element.scrollIntoView({block: "center"});
         const rect = element.getBoundingClientRect();
         const transfer = new DataTransfer();

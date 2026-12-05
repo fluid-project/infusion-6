@@ -719,13 +719,16 @@ const fluidPTFScope = function (fluid) {
      * arrange that its injections will be bound into documents when the layer is demanded.
      * @param {String} layerName - The name of the layer defined by the SFC
      * @param {String} text - The text of the SFC
+     * @param {String} [url] - The URL against which relative paths within the SFC are resolved, e.g. that of the
+     * document holding it inline in a `<fluid-sfc>` - see `fluid.acquireInlineSFCs`
      * @return {SFCRecord} The record tracking the SFC
      */
-    fluid.loadSFCText = function (layerName, text) {
+    fluid.loadSFCText = function (layerName, text, url) {
         const rec = fluid.readSFC(layerName);
         if (!rec.parseEffect) {
             rec.loadCompletion = fluid.cell(fluid.unavailable(`SFC for ${layerName} is loading`, "pending"),
                 {name: `load completion for SFC for layer ${layerName}`});
+            rec.url = url;
             rec.textSignal.set(text);
             rec.parseEffect = fluid.parseSFC(rec, layerName);
         } else {

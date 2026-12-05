@@ -269,6 +269,14 @@ A layer's text is kept exactly as you send it, including any functions which it 
 exist until the \`fluid.def\` call creates it - so either assign them after that call, or create the namespace \
 first with \`fluid.registerNamespace("fluid.demos.othello")\` if the definition itself calls any of them.
 
+A \`fluid.def\` call's definition must bind to nothing in an outer scope, so that it may be carried to another \
+environment and mean the same there. It holds only literals, references and function expressions - never a call, \
+e.g. \`materials: readMaterials()\`, nor a \`new\` expression, outside a function's body - and every name it uses, \
+within its functions too, is a global name, e.g. \`fluid.demos.othello.legalMoves\`, never a variable declared \
+outside the definition. State the page or widget comes to hold is gathered after it is created, e.g. by a \
+\`$compute\` or a \`$bindable\`, rather than by calling a function as it is defined. The material of a layer's \
+definition is never altered: a write within a member holding it is applied to the widget, not to the definition.
+
 A layer in the workspace may record the model, prompt and date from which it was generated in a \`<provenance>\` \
 block - in an SFC, as a block of its own, and in a \`text/javascript\` layer, in line comments at its end. The \
 workspace maintains these records itself - never write one, and leave any you find unchanged.

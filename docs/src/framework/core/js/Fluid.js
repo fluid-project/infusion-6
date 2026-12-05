@@ -732,6 +732,18 @@ const $fluidScope = function (fluid) {
         return target;
     };
 
+    /**
+     * Determine whether a property of an object is its own, read-only and non-configurable - one which a proxy onto the
+     * object must report as it is, e.g. one of an object frozen
+     * @param {Object} target - The object
+     * @param {String} prop - The property
+     * @return {Boolean} `true` if the property is frozen
+     */
+    fluid.isFrozenProperty = function (target, prop) {
+        const descriptor = Object.getOwnPropertyDescriptor(target, prop);
+        return !!descriptor && !descriptor.configurable && descriptor.writable === false;
+    };
+
     fluid.unavailableProxy = function (target) {
         const proxy = new Proxy(target, {
             get: function (target, prop) {
@@ -744,6 +756,11 @@ const $fluidScope = function (fluid) {
                     // Any other symbol, e.g. Symbol.asyncIterator or Symbol.iterator probed to classify a value, is absent,
                     // so that an unavailable value is not taken for an iterable
                     return undefined;
+                } else if (fluid.isFrozenProperty(target, prop)) {
+                    // A property of a frozen unavailable value, e.g. fluid.cell.initialUnavailable, held by a cell not yet
+                    // computed, must be read as it is - a proxy may not misreport a property which is read-only and
+                    // non-configurable on its target
+                    return target[prop];
                 } else {
                     // Properly this should wrap the updated path of the unavailable to give better provenance for the site
                     // but we have enough unavailable garbage as it is
@@ -3891,6 +3908,27 @@ const $fluidScope = function (fluid) {
      * @return {Object|undefined} - If `options` is omitted, returns the merged layer definition for `componentName`. Otherwise,
      * creates an instance of the named component with the supplied options.
      */
+    /**
+     * Freeze the material of a layer's definition at every level, as it is defined. It is shared by every instance of the
+     * layer, and a member holding plain material which is not mat-forming is handed out bare rather than through a proxy
+     * - so that a write within it, e.g. `that.materials.right = text`, could reach no cell: it would mutate the definition
+     * in place, notifying nothing, and every instance made afterwards would start from what was written. Frozen, such a
+     * write throws, in strict code. Material is written by writing the member whole, or with fluid.setForComponent - see
+     * a-scratch/reports/nested-writes-to-plain-material.md. Only plain objects and arrays are frozen - not functions, nor
+     * any other object held in a definition - and each once, so that a cycle is no hazard
+     * @param {any} material - The material, e.g. a layer's definition
+     * @param {WeakSet} [seen] - Implementation-internal - what has been visited
+     * @return {any} The material
+     */
+    fluid.freezeLayerMaterial = function (material, seen = new WeakSet()) {
+        if (fluid.isPlainObject(material) && !seen.has(material)) {
+            seen.add(material);
+            Object.values(material).forEach(value => fluid.freezeLayerMaterial(value, seen));
+            Object.freeze(material);
+        }
+        return material;
+    };
+
     fluid.def = function (layerName, layer) {
         if (layer === undefined) {
             return fluid.deSignal(fluid.readLayer(layerName).get().raw);
@@ -3900,6 +3938,7 @@ const $fluidScope = function (fluid) {
             if (interceptor) {
                 layer = interceptor(layer, layerName);
             }
+            fluid.freezeLayerMaterial(layer);
             if (fluid.defBuffer) {
                 fluid.makeComponentCreator(layerName);
                 fluid.defBuffer[layerName] = layer;

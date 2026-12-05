@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>MyPage</title>
+    <!-- The page's own build - first of its scripts, so that it notes what is parsed before anything renders -->
+    <script src="../js/swPage.js" data-sw-inline=""></script>
+    <!-- An Infusion rendering of a social.wiki "mypage", laid out by its owner from widgets - see ../README.md. Its header
+         and two columns are markdown, held in the materials below, holding widgets as islands and free markdown between
+         them. Whilst the page is edited live, they are edited in place by Infusion's block editor, a widget is dragged into
+         a column from the palette as a canned PTF document, and the bar between the columns sets the split between them -
+         otherwise held by the CSS rule sw-split.
+
+         This is the page's standard representation. Infusion is booted by FluidBoot.js, which loads the page's further
+         scripts named by their modules, %infusion-6 and %social-wiki, and its SFCs are imported by <fluid-import> through
+         the same modules. ../js/hydrateForGraffiti.js writes the forms in which it is published - see ../README.md: with
+         --publish, its modules named at a CDN, and its scripts marked data-sw-inline inlined; by default, also with each
+         SFC inlined as a <fluid-sfc>. Wherever it runs, a host on the developer's own machine may override its modules
+         with checkouts - see ../js/swDevHost.js.
+
+         HARNESS ONLY: served by ../test/harness-server.js, the kernel is the test kernel, init-test.js, and Infusion is
+         loaded from this checkout. At the top level the kernel serialises this document and runs the copy in a frame - see
+         a-scratch/social.wiki/workplan.md §5.1 - so that Infusion's boot is suppressed here, and paths are made absolute -->
+    <script src="/socialwiki/init-test.js" data-sw-kernel=""></script>
+    <script data-sw-harness="">
+        "use strict";
+        // At the top level, this document is only the source of the copy the kernel runs in a frame - Infusion is not to
+        // boot it. HARNESS ONLY - make the src of Infusion's module declaration absolute while this document still has
+        // a URL, since the kernel makes absolute only those of <script>, <link> and <base>
+        if (window.top === window) {
+            window.fluidSuppressBoot = true;
+            document.addEventListener("readystatechange", () => {
+                document.querySelectorAll("fluid-module[src]").forEach(node => node.setAttribute("src", new URL(node.getAttribute("src"), location.href).href));
+            }, {once: true});
+        }
+    </script>
+    <!-- WHOSE PAGE THIS IS - the account whose profile, friends, guestbook and mixtapes it shows, and who alone may edit
+         it live: their DID, as a JSON string. To make a copy of this page your own, put your DID here. HARNESS ONLY: the
+         local actor whose handle is "owner", as GraffitiLocal names actors - see ../js/hydrateForGraffiti.js --owner -->
+    <script type="application/json" id="sw-owner">"did:local:b3duZXI"</script>
+    <style id="sw-split">
+        .sw-columns > .sw-left { flex-basis: 16rem; }
+    </style>
+    <script type="text/markdown" id="sw-header">
+# <span fluid-layers="sw.widget.name" fluid-id="name-1"></span>
+
+building a web held in common
+    </script>
+    <script type="text/markdown" id="sw-left">
+<div fluid-layers="sw.widget.about" fluid-id="about-1"></div>
+
+<div fluid-layers="sw.widget.message" fluid-id="message-1"></div>
+
+<div fluid-layers="sw.widget.trust" fluid-id="trust-1"></div>
+    </script>
+    <script type="text/markdown" id="sw-right">
+<div fluid-layers="sw.widget.friends" fluid-id="friends-1"></div>
+
+<div fluid-layers="sw.widget.mixtapes" fluid-id="mixtapes-1"></div>
+
+<div fluid-layers="sw.widget.guestbook" fluid-id="guestbook-1"></div>
+    </script>
+    <fluid-module id="social-wiki" src="/packages/social-wiki/"></fluid-module>
+    <script src="/node_modules/markdown-it/dist/markdown-it.min.js" data-sw-markdown-it=""></script>
+    <!-- Names the overrides of a host on the developer's own machine, before Infusion is booted -->
+    <script src="../js/swDevHost.js" data-sw-inline=""></script>
+    <script src="/src/framework/core/js/FluidBoot.js" data-fluid-dev-mode=""
+            data-fluid-scripts="%social-wiki/js/sw-graffiti.js %social-wiki/js/sw-markdown.js src/lib/fluid-lint/fluid-lint.js src/components/staticEditing/js/fluid-markdownSerializer.js src/components/staticEditing/js/fluid-withEditing.js"></script>
+    <fluid-import src="%infusion-6/src/components/staticEditing/sfc/fluid-blockEditor.vue"></fluid-import>
+    <fluid-import src="%infusion-6/src/components/staticEditing/sfc/fluid-sourceView.vue"></fluid-import>
+    <fluid-import src="%infusion-6/src/components/sfc/fluid-resizeBar.vue"></fluid-import>
+    <fluid-import src="%social-wiki/sfc/sw-profilePage-editPanel.vue"></fluid-import>
+    <fluid-import src="%social-wiki/sfc/sw-profilePage-entry.vue"></fluid-import>
+    <fluid-import src="%social-wiki/sfc/sw-profilePage-friend.vue"></fluid-import>
+    <fluid-import src="%social-wiki/sfc/sw-profilePage-layoutBlocks.vue"></fluid-import>
+    <fluid-import src="%social-wiki/sfc/sw-profilePage-mediaImage.vue"></fluid-import>
+    <fluid-import src="%social-wiki/sfc/sw-profilePage-mixtape.vue"></fluid-import>
+    <fluid-import src="%social-wiki/sfc/sw-profilePage-paletteEntry.vue"></fluid-import>
+    <fluid-import src="%social-wiki/sfc/sw-profilePage-sourceTab.vue"></fluid-import>
+    <fluid-import src="%social-wiki/sfc/sw-profilePage-styleBar.vue"></fluid-import>
+    <fluid-import src="%social-wiki/sfc/sw-profilePage.vue"></fluid-import>
+    <fluid-import src="%social-wiki/sfc/sw-widget-about.vue"></fluid-import>
+    <fluid-import src="%social-wiki/sfc/sw-widget-card.vue"></fluid-import>
+    <fluid-import src="%social-wiki/sfc/sw-widget-friends.vue"></fluid-import>
+    <fluid-import src="%social-wiki/sfc/sw-widget-guestbook.vue"></fluid-import>
+    <fluid-import src="%social-wiki/sfc/sw-widget-message.vue"></fluid-import>
+    <fluid-import src="%social-wiki/sfc/sw-widget-mixtapes.vue"></fluid-import>
+    <fluid-import src="%social-wiki/sfc/sw-widget-name.vue"></fluid-import>
+    <fluid-import src="%social-wiki/sfc/sw-widget-trust.vue"></fluid-import>
+
+    <!-- The styles its owner gave elements of the page - last in its head, so that they take precedence over its SFCs' -->
+    <style id="sw-styles"></style>
+</head>
+<body>
+    <div fluid-layers="sw.profilePage"></div>
+</body>
+</html>

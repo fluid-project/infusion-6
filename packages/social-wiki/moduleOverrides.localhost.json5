@@ -1,0 +1,8 @@
+// The overrides a social.wiki host on this machine names, so that a page published with its modules at a CDN is
+// previewed with this checkout's - see js/swDevHost.js. Copy it to the root the host serves, e.g. for socialwiki's
+// `vite preview` on :5173, to ../socialwiki/dist/moduleOverrides.json5 (dist is not committed there). Each baseDir is
+// where a server sending Access-Control-Allow-Origin serves the checkout - here nginx, serving ~/Source
+[
+    {"moduleName": "infusion-6", "baseDir": "http://localhost/gits/infusion-6/"},
+    {"moduleName": "social-wiki", "baseDir": "http://localhost/gits/infusion-6/packages/social-wiki/"}
+]

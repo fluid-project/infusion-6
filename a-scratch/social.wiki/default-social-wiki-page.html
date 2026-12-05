@@ -1,0 +1,844 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>MyPage</title>
+    <script src="https://social.wiki/init.js"></script>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; background: #dce8ff; color: #202048; font: 16px Arial, sans-serif; }
+        a { color: #174eaf; transition: color .16s ease, background-color .16s ease, border-color .16s ease, box-shadow .16s ease; }
+        a[href]:focus-visible { color: #09286f; background: #e4edff; outline: 2px solid #273e9b; outline-offset: 2px; }
+        button, input { font: inherit; }
+        button, .message-button { cursor: pointer; border: 2px solid #253d9b; background: #ffe0f0; color: #20316b; padding: .45rem .7rem; font-weight: bold; transition: background-color .16s ease, border-color .16s ease, box-shadow .16s ease; }
+        button:disabled { opacity: .6; cursor: wait; }
+        .shell { width: calc(100% - 3rem); max-width: 900px; margin: 1.5rem auto; border: 3px solid #344ca1; background: white; box-shadow: 8px 8px 0 #a8bcef; }
+        .masthead { padding: 1rem 1.25rem; background: linear-gradient(90deg, #273e9b, #7549a8); color: white; border-bottom: 5px solid #f3a9d3; }
+        .masthead h1 { margin: 0; font-size: 2rem; letter-spacing: -.04em; }
+        .columns { display: grid; grid-template-columns: minmax(0, 240px) minmax(0, 1fr); gap: 1rem; padding: 1rem; }
+        .card { border: 2px solid #819bd6; margin-bottom: 1rem; background: #fff; }
+        .card h2 { margin: 0; padding: .4rem .65rem; background: #dbe5ff; color: #243d93; font-size: 1rem; border-bottom: 2px solid #819bd6; }
+        .card h2.section-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+        .section-heading button { padding: .15rem .4rem; border: 1px solid #819bd6; background: white; color: #243d93; font-size: .8rem; }
+        .card-content { padding: .8rem; }
+        .card .profile-name { font-size: 1.45rem; margin: .65rem 0 .25rem; padding: 0; border: 0; background: none; }
+        .handle { color: #586287; margin: 0 0 .75rem; overflow-wrap: anywhere; }
+        .avatar { position: relative; width: 100%; min-height: 12rem; display: grid; place-items: center; border: 3px solid #273e9b; background: #e7eaff; font-size: 4rem; }
+        .avatar img { display: block; width: 100%; height: auto; }
+        .avatar .photo-action { position: absolute; inset: 0; display: grid; place-items: center; width: 100%; padding: .5rem; border: 0; background: #273e9b33; color: white; font-size: 1rem; line-height: 1.25; text-align: center; cursor: pointer; transition: background .15s ease; }
+        .avatar .photo-action span { max-width: 100%; padding: .4rem .55rem; background: #273e9be8; }
+        .avatar .photo-action:focus-visible { background: #273e9b66; }
+        .avatar .photo-action:focus-visible span { background: #172873; }
+        .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+        .profile-edit-form { display: grid; gap: .6rem; margin-top: .7rem; }
+        .profile-edit-form label { font-weight: bold; }
+        .profile-edit-form input, .profile-edit-form textarea { width: 100%; border: 2px solid #819bd6; padding: .4rem; }
+        .profile-edit-form textarea { min-height: 7rem; resize: vertical; }
+        .profile-actions { display: flex; gap: .4rem; flex-wrap: wrap; }
+        .profile-delete { margin-top: .5rem; padding-top: .75rem; border-top: 1px solid #e5a6cc; }
+        .profile-delete button { color: #9a1741; border-color: #9a1741; background: #fff3f7; }
+        .profile-delete-confirmation p { margin: 0 0 .65rem; }
+        .bio-editor .vditor { border-color: #819bd6; }
+        .bio-editor .vditor-toolbar { padding-left: .75rem !important; }
+        .bio-editor .vditor-wysiwyg > .vditor-panel:not(:has(input)) { display: none !important; }
+        .bio-editor .vditor-wysiwyg pre.vditor-reset { padding: .6rem .75rem !important; }
+        .bio-editor-fallback { min-height: 7rem; }
+        .bio { overflow-wrap: anywhere; line-height: 1.5; }
+        .bio > :first-child { margin-top: 0; }
+        .bio > :last-child { margin-bottom: 0; }
+        .bio img { max-width: 100%; }
+        .trust-card { background: #fff3fa; border-color: #e5a6cc; }
+        .trust-card h2 { background: #fbd4e9; color: #78365e; border-color: #e5a6cc; }
+        .trust-card button { width: 100%; }
+        .message-button { display: block; width: 100%; text-align: center; text-decoration: none; }
+        .note { color: #626284; }
+        .error { color: #9a1741; }
+        .guestbook-form { display: flex; gap: .5rem; flex-wrap: wrap; margin: 0 0 1rem; }
+        .guestbook-form input { flex: 1; min-width: 10rem; border: 2px solid #819bd6; padding: .45rem; }
+        .entry { display: flex; align-items: flex-start; gap: .65rem; padding: .65rem 0; border-top: 1px dashed #aabbe0; overflow-wrap: anywhere; }
+        .entry--first { border-top: 0; }
+        .entry-avatar { display: grid; flex: 0 0 2.75rem; place-items: center; width: 2.75rem; height: 2.75rem; overflow: hidden; border: 1px solid #819bd6; background: #e7eaff; font-size: 1.4rem; }
+        .entry-avatar[href]:focus-visible { outline: 2px solid #273e9b; outline-offset: 2px; }
+        .entry-avatar img { display: block; width: 100%; height: 100%; object-fit: cover; }
+        .entry-content { min-width: 0; flex: 1; }
+        .entry p { margin: .3rem 0; }
+        .entry small { color: #626284; }
+        .entry button { padding: .2rem .4rem; font-size: .8rem; }
+        .connection-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(105px, 1fr)); gap: .6rem; }
+        .connection-grid > * { min-width: 0; }
+        .connection-person { display: block; position: relative; min-width: 0; padding: .45rem; border: 1px solid #aabbe0; background: #f4f7ff; color: inherit; text-align: center; text-decoration: none; }
+        .connection-person[href]:focus-visible { border-color: #273e9b; background: #e7eaff; }
+        .connection-photo { display: grid; place-items: center; width: 100%; aspect-ratio: 1; margin-bottom: .35rem; background: #e7eaff; font-size: 2rem; }
+        .connection-photo img { max-width: 100%; max-height: 100%; width: auto; height: auto; }
+        .connection-person strong { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+        .connection-details { position: absolute; z-index: 2; top: calc(100% + .3rem); left: 0; visibility: hidden; width: max-content; max-width: calc(100vw - 1rem); overflow: hidden; padding: .4rem .55rem; border: 2px solid #273e9b; background: white; box-shadow: 3px 3px 0 #a8bcef; color: #202048; font-size: 1rem; font-weight: bold; white-space: nowrap; text-overflow: ellipsis; pointer-events: none; }
+        .connection-details span { display: block; overflow: hidden; text-overflow: ellipsis; }
+        .connection-person:focus-visible .connection-details { visibility: visible; }
+        .connection-editor { display: grid; gap: .6rem; }
+        .connection-row, .connection-add, .connection-actions { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
+        .connection-row { padding: .45rem; border: 1px solid #aabbe0; background: #f4f7ff; }
+        .connection-row .connection-photo { flex: 0 0 3.25rem; width: 3.25rem; margin: 0; overflow: hidden; font-size: 1.5rem; }
+        .connection-row .connection-photo img { width: 100%; height: 100%; max-height: none; object-fit: cover; }
+        .connection-identity { flex: 1 1 8rem; min-width: 0; overflow-wrap: anywhere; }
+        .connection-identity strong, .connection-identity small { display: block; }
+        .connection-identity small { color: #586287; }
+        .connection-controls { display: flex; gap: .3rem; margin-left: auto; }
+        .connection-row button { padding: .2rem .4rem; }
+        .connection-add input { flex: 1; min-width: 9rem; border: 2px solid #819bd6; padding: .4rem; }
+        @media (hover: hover) and (pointer: fine) {
+            a[href]:hover { color: #09286f; background: #e4edff; text-decoration-thickness: 2px; text-underline-offset: .15em; }
+            button:not(:disabled):not(.photo-action):hover, a.message-button:hover { background: #ffd2e9; border-color: #5367b7; box-shadow: 2px 2px 0 #b9c8ef; }
+            .avatar .photo-action:hover { background: #273e9b66; }
+            .avatar .photo-action:hover span { background: #172873; }
+            .entry-avatar[href]:hover { border-color: #273e9b; background: #d8e5ff; box-shadow: 0 0 0 3px #cbd9ff; }
+            .connection-person[href]:hover { border-color: #273e9b; background: #e7eaff; box-shadow: 2px 2px 0 #c2d0f2; }
+            .connection-person:hover .connection-details { visibility: visible; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            a, button { transition: none; }
+        }
+        @media (max-width: 650px) {
+            .shell { width: 100%; margin: 0; border-width: 0; box-shadow: none; }
+            .columns { grid-template-columns: 1fr; }
+            .avatar { max-width: 180px; }
+        }
+    </style>
+    <script type="module">
+        import { createApp, computed, nextTick, ref, watch } from "vue";
+        import { GraffitiPlugin, useGraffiti, useGraffitiDiscover, useGraffitiSession } from "@graffiti-garden/wrapper-vue";
+        import MarkdownIt from "https://cdn.jsdelivr.net/npm/markdown-it@15.0.2/+esm";
+
+        const owner = "did:plc:fwfofq4hxwwwk2loxd6oia3q";
+        // Accept confirmed decisions, plus older records without site provenance.
+        const confirmationSchema = {
+            anyOf: [
+                {
+                    required: ["confirm with guard"],
+                    properties: { "confirm with guard": { const: true } },
+                },
+                { not: { required: ["via site"] } },
+            ],
+        };
+
+        const markdown = new MarkdownIt({ html: false, linkify: true, breaks: true });
+        const editorCdn = "https://unpkg.com/vditor@3.10.6";
+        let bioEditor;
+        let bioEditorImport;
+        let bioEditorRequest = 0;
+        async function loadBioEditor() {
+            if (!document.getElementById("bio-editor-css")) {
+                const css = document.createElement("link");
+                css.id = "bio-editor-css";
+                css.rel = "stylesheet";
+                css.href = editorCdn + "/dist/index.css";
+                document.head.append(css);
+            }
+            bioEditorImport ||= new Promise((resolve, reject) => {
+                const script = document.createElement("script");
+                script.src = editorCdn + "/dist/index.min.js";
+                script.onload = () => resolve(window.Vditor);
+                script.onerror = () => reject(new Error("Could not load the bio editor"));
+                document.head.append(script);
+            });
+            return bioEditorImport;
+        }
+        // Every listed field is required; only owner-authored objects need an actor filter.
+        const objectSchema = (fields, actor) => ({
+            properties: {
+                ...(actor ? { actor: { const: actor } } : {}),
+                value: { type: "object", required: Object.keys(fields), properties: fields },
+            },
+        });
+        // Only profiles and Trust choices use the confirmation rule.
+        const confirmedObjectSchema = (fields, actor) => {
+            const schema = objectSchema(fields, actor);
+            schema.properties.value.allOf = [confirmationSchema];
+            return schema;
+        };
+        const profileSchema = account => confirmedObjectSchema({
+            name: { type: "string" },
+            "profile picture": { type: "string" },
+            bio: { type: "string" },
+            describes: account ? { const: account } : { type: "string" },
+            time: { type: "number" },
+        }, account);
+        const guestbookSchema = objectSchema({
+            content: { type: "string" },
+            time: { type: "number" },
+            "guestbook account": { const: owner },
+        });
+        const trustSchema = confirmedObjectSchema({
+            activity: { const: "Trust" },
+            account: { const: owner },
+            time: { type: "number" },
+        });
+        const connectionsSchema = objectSchema({
+            "top connections": { type: "array", items: { type: "string" } },
+            time: { type: "number" },
+        }, owner);
+        const newest = items => items.reduce((latest, item) =>
+            !latest || item.value.time > latest.value.time ? item : latest, null);
+
+        createApp({
+            template: "#page-template",
+            setup() {
+                const graffiti = useGraffiti();
+                const session = useGraffitiSession();
+                // Keep the old version if posting fails; report any deletion failure afterward.
+                async function replaceOwnedObjects(previous, value, channels) {
+                    const time = Math.max(Date.now(), ...previous.map(item => item.value.time + 1));
+                    await graffiti.post({ value: { ...value, time }, channels }, session.value);
+                    const results = await Promise.allSettled(
+                        previous.map(item => graffiti.delete(item, session.value))
+                    );
+                    return results.some(result => result.status === "rejected");
+                }
+                // OurChats accepts the page owner's stable account ID as its recipient.
+                const chatPage = window.route.composeAddress("ourchats", window.route.composeQuery(
+                    new URLSearchParams({ to: owner })
+                ));
+                const messageHref = "#/" + window.route.composeAddress("v", window.route.composeQuery(undefined, chatPage));
+                const handle = ref("");
+                graffiti.actorToHandle(owner).then(value => { handle.value = value; }).catch(() => {});
+
+                // Profiles and guestbook entries are found in the page owner's channel.
+                const { objects: profiles, isFirstPoll: profileLoading, error: profileError } =
+                    useGraffitiDiscover([owner], profileSchema(owner));
+                // Hide completed deletions immediately while discovery catches up.
+                const deletedProfileUrls = ref(new Set());
+                const ownProfiles = computed(() => profiles.value.filter(item =>
+                    item.actor === owner && item.value.describes === owner && !deletedProfileUrls.value.has(item.url)));
+                const profile = computed(() => newest(ownProfiles.value));
+                watch(profile, current => {
+                    const title = current?.value.name?.trim() || "MyPage";
+                    document.title = title;
+                    window.emit("sw-page-title", { owner, title });
+                }, { immediate: true });
+                const isOwner = computed(() => session.value?.actor === owner);
+                const editingProfile = ref(false);
+                const profileName = ref("");
+                const profileBio = ref("");
+                const bioEditorReady = ref(false);
+                const bioEditorLoading = ref(false);
+                const bioEditorHost = ref(null);
+                const currentPicture = ref("");
+                const pictureFile = ref(null);
+                const picturePreview = ref("");
+                const photoInput = ref(null);
+                const profileSaving = ref(false);
+                const profileDeleting = ref(false);
+                const confirmingProfileDelete = ref(false);
+                const deleteProfileButton = ref(null);
+                const keepProfileButton = ref(null);
+                const editError = ref("");
+                const editMessage = ref("");
+                async function startProfileEdit() {
+                    if (!isOwner.value || profileLoading.value || editingProfile.value) return;
+                    const request = ++bioEditorRequest;
+                    profileName.value = profile.value?.value.name || "";
+                    profileBio.value = profile.value?.value.bio || "";
+                    currentPicture.value = profile.value?.value["profile picture"] || "";
+                    pictureFile.value = null;
+                    picturePreview.value = "";
+                    editError.value = "";
+                    editMessage.value = "";
+                    bioEditorReady.value = false;
+                    bioEditorLoading.value = true;
+                    editingProfile.value = true;
+                    await nextTick();
+                    try {
+                        const Vditor = await loadBioEditor();
+                        if (request !== bioEditorRequest || !editingProfile.value || !bioEditorHost.value) return;
+                        bioEditor = new Vditor(bioEditorHost.value, {
+                            cdn: editorCdn,
+                            cache: { enable: false },
+                            lang: "en_US",
+                            mode: "wysiwyg",
+                            value: profileBio.value,
+                            height: 180,
+                            toolbar: ["bold", "italic", "link", "|", "list", "ordered-list"],
+                            input: value => { profileBio.value = value; },
+                            after: () => {
+                                if (request !== bioEditorRequest || !editingProfile.value) return;
+                                bioEditorReady.value = true;
+                                bioEditorLoading.value = false;
+                            },
+                        });
+                    } catch (error) {
+                        // Keep a plain Markdown field available when the visual editor cannot load.
+                        console.warn("Could not load the visual bio editor", error);
+                        if (request === bioEditorRequest) bioEditorLoading.value = false;
+                    }
+                }
+                function choosePicture() {
+                    if (!isOwner.value || profileSaving.value || profileDeleting.value) return;
+                    photoInput.value?.click();
+                }
+                function selectPicture(event) {
+                    if (!isOwner.value || profileSaving.value || profileDeleting.value) return;
+                    const file = event.target.files?.[0];
+                    if (!file) return;
+                    if (!file.type.startsWith("image/")) {
+                        editError.value = "Choose an image file.";
+                        event.target.value = "";
+                        return;
+                    }
+                    startProfileEdit();
+                    pictureFile.value = file;
+                    picturePreview.value = "";
+                    editError.value = "";
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                        if (pictureFile.value === file) picturePreview.value = reader.result;
+                    };
+                    reader.onerror = () => { editError.value = "Could not preview that picture."; };
+                    reader.readAsDataURL(file);
+                }
+                function cancelProfileEdit() {
+                    bioEditorRequest++;
+                    confirmingProfileDelete.value = false;
+                    editingProfile.value = false;
+                    bioEditorReady.value = false;
+                    bioEditorLoading.value = false;
+                    bioEditor?.destroy();
+                    bioEditor = null;
+                    pictureFile.value = null;
+                    picturePreview.value = "";
+                    editError.value = "";
+                    if (photoInput.value) photoInput.value.value = "";
+                }
+                async function saveProfile() {
+                    if (!isOwner.value || profileSaving.value || profileDeleting.value || confirmingProfileDelete.value) return;
+                    if (bioEditor && bioEditorReady.value) profileBio.value = bioEditor.getValue();
+                    editError.value = "";
+                    const name = profileName.value.trim();
+                    const bio = profileBio.value.trim();
+                    if (!name || !bio) {
+                        editError.value = "Add a name and bio before saving.";
+                        return;
+                    }
+                    if (!pictureFile.value && !currentPicture.value) {
+                        editError.value = "Choose a profile picture before saving.";
+                        return;
+                    }
+                    profileSaving.value = true;
+                    try {
+                        const previous = ownProfiles.value;
+                        const picture = pictureFile.value
+                            ? await graffiti.postMedia({ data: pictureFile.value }, session.value)
+                            : currentPicture.value;
+                        const incomplete = await replaceOwnedObjects(
+                            previous,
+                            { name, "profile picture": picture, bio, describes: owner, "confirm with guard": true },
+                            [owner, "site:mypage"]
+                        );
+                        cancelProfileEdit();
+                        if (incomplete) editError.value = "Saved your profile, but an older version could not be removed.";
+                        else editMessage.value = "Profile saved.";
+                    } catch (error) {
+                        editError.value = error.message || "Could not save your profile.";
+                    } finally {
+                        profileSaving.value = false;
+                    }
+                }
+
+                async function requestProfileDelete() {
+                    if (!isOwner.value || !editingProfile.value || !ownProfiles.value.length ||
+                        profileLoading.value || profileError.value || profileSaving.value || profileDeleting.value) return;
+                    editError.value = "";
+                    editMessage.value = "";
+                    confirmingProfileDelete.value = true;
+                    await nextTick();
+                    keepProfileButton.value?.focus();
+                }
+                async function keepProfile() {
+                    if (profileDeleting.value) return;
+                    confirmingProfileDelete.value = false;
+                    editError.value = "";
+                    await nextTick();
+                    deleteProfileButton.value?.focus();
+                }
+                async function deleteProfile() {
+                    if (!isOwner.value || !editingProfile.value || !confirmingProfileDelete.value ||
+                        profileLoading.value || profileError.value || profileSaving.value || profileDeleting.value) return;
+                    const deletingSession = session.value;
+                    const previous = ownProfiles.value.slice();
+                    if (!previous.length) return;
+                    profileDeleting.value = true;
+                    editError.value = "";
+                    editMessage.value = "";
+                    try {
+                        // Remove every version so an older profile cannot become visible again.
+                        const results = await Promise.allSettled(previous.map(async item => {
+                            await graffiti.delete(item, deletingSession);
+                            deletedProfileUrls.value.add(item.url);
+                        }));
+                        if (results.some(result => result.status === "rejected")) {
+                            editError.value = "Could not delete every profile version. Please try again.";
+                            return;
+                        }
+                        cancelProfileEdit();
+                        profileName.value = "";
+                        profileBio.value = "";
+                        currentPicture.value = "";
+                        editMessage.value = "Profile deleted.";
+                    } finally {
+                        profileDeleting.value = false;
+                    }
+                }
+
+                // One owner-authored object holds the full ordered connections list.
+                const { objects: connectionObjects, isFirstPoll: connectionsLoading,
+                    error: connectionsError } = useGraffitiDiscover([owner], connectionsSchema);
+                const ownConnectionObjects = computed(() => connectionObjects.value.filter(item =>
+                    item.actor === owner));
+                const connections = computed(() => newest(ownConnectionObjects.value)?.value["top connections"] || []);
+                const editingConnections = ref(false);
+                const draftConnections = ref([]);
+                // Include draft friends without rediscovering profiles when their order changes.
+                const connectionProfileAccounts = ref([]);
+                watch(() => [...new Set([
+                    ...connections.value,
+                    ...(editingConnections.value ? draftConnections.value : []),
+                ])].sort(), accounts => {
+                    if (accounts.length !== connectionProfileAccounts.value.length ||
+                        accounts.some((account, index) => account !== connectionProfileAccounts.value[index])) {
+                        connectionProfileAccounts.value = accounts;
+                    }
+                }, { immediate: true });
+                const { objects: connectionProfiles, error: connectionProfilesError } =
+                    useGraffitiDiscover(connectionProfileAccounts, profileSchema());
+                const connectionProfileMap = computed(() => {
+                    const map = new Map();
+                    for (const item of connectionProfiles.value) {
+                        if (item.actor !== item.value.describes || !connectionProfileAccounts.value.includes(item.actor)) continue;
+                        const previous = map.get(item.actor);
+                        if (!previous || item.value.time > previous.value.time) map.set(item.actor, item);
+                    }
+                    return map;
+                });
+                const connectionProfile = account => connectionProfileMap.value.get(account);
+                const friendName = (account, friendHandle) =>
+                    connectionProfile(account)?.value.name?.trim() || (friendHandle ? '@' + friendHandle : 'Friend');
+                function positionFriendTooltip(event) {
+                    const link = event.currentTarget;
+                    const tooltip = link.querySelector('.connection-details');
+                    if (!tooltip) return;
+                    const left = link.getBoundingClientRect().left;
+                    tooltip.style.left = `${Math.max(8, Math.min(left, window.innerWidth - tooltip.offsetWidth - 8)) - left}px`;
+                }
+                function friendPageHref(friendHandle) {
+                    const page = window.route.composeAddress("mypage", window.route.composeQuery(
+                        undefined, window.route.composeAddress(friendHandle, "")
+                    ));
+                    return "#/" + window.route.composeAddress("v", window.route.composeQuery(undefined, page));
+                }
+                const connectionHandle = ref("");
+                const addingConnection = ref(false);
+                const savingConnections = ref(false);
+                const connectionActionError = ref("");
+                const connectionMessage = ref("");
+                function startConnectionsEdit() {
+                    if (!isOwner.value || connectionsLoading.value) return;
+                    draftConnections.value = connections.value.slice();
+                    connectionHandle.value = "";
+                    connectionActionError.value = "";
+                    connectionMessage.value = "";
+                    editingConnections.value = true;
+                }
+                async function addConnection() {
+                    const name = connectionHandle.value.trim().replace(/^@/, "");
+                    if (!isOwner.value || !name || addingConnection.value || savingConnections.value) return;
+                    addingConnection.value = true;
+                    connectionActionError.value = "";
+                    try {
+                        const account = await graffiti.handleToActor(name.includes(".") ? name : `${name}.graffiti.actor`);
+                        if (!account) throw new Error("Could not find that account.");
+                        if (account === owner || draftConnections.value.includes(account)) {
+                            throw new Error("That account is already here.");
+                        }
+                        draftConnections.value.push(account);
+                        connectionHandle.value = "";
+                    } catch (error) {
+                        connectionActionError.value = error.message || "Could not add that account.";
+                    } finally {
+                        addingConnection.value = false;
+                    }
+                }
+                function moveConnection(index, step) {
+                    const next = index + step;
+                    if (next < 0 || next >= draftConnections.value.length) return;
+                    [draftConnections.value[index], draftConnections.value[next]] =
+                        [draftConnections.value[next], draftConnections.value[index]];
+                }
+                function removeConnection(index) {
+                    draftConnections.value.splice(index, 1);
+                }
+                async function saveConnections() {
+                    if (!isOwner.value || !editingConnections.value || savingConnections.value) return;
+                    savingConnections.value = true;
+                    connectionActionError.value = "";
+                    try {
+                        const incomplete = await replaceOwnedObjects(
+                            ownConnectionObjects.value,
+                            { "top connections": draftConnections.value.slice() },
+                            [owner]
+                        );
+                        if (incomplete) connectionActionError.value = "Saved your friends, but an older list could not be removed.";
+                        else connectionMessage.value = "Friends saved.";
+                        editingConnections.value = false;
+                    } catch (error) {
+                        connectionActionError.value = error.message || "Could not save friends.";
+                    } finally {
+                        savingConnections.value = false;
+                    }
+                }
+
+                const { objects: entries, isFirstPoll: guestbookLoading, error: guestbookError } =
+                    useGraffitiDiscover([owner], guestbookSchema);
+                const guestbook = computed(() => entries.value
+                    .filter(item => item.value["guestbook account"] === owner)
+                    .slice().sort((a, b) => b.value.time - a.value.time).slice(0, 25));
+                // Batch the visible note authors into one bounded profile discovery.
+                const guestbookAccounts = ref([]);
+                watch(guestbook, notes => {
+                    const accounts = [...new Set(notes.map(entry => entry.actor))].sort();
+                    if (accounts.length !== guestbookAccounts.value.length ||
+                        accounts.some((account, index) => account !== guestbookAccounts.value[index])) {
+                        guestbookAccounts.value = accounts;
+                    }
+                }, { immediate: true });
+                const { objects: guestbookProfiles, error: guestbookProfilesError } =
+                    useGraffitiDiscover(guestbookAccounts, profileSchema());
+                const guestbookProfileMap = computed(() => {
+                    const map = new Map();
+                    const accounts = new Set(guestbookAccounts.value);
+                    for (const item of guestbookProfiles.value) {
+                        if (!accounts.has(item.actor) || item.value.describes !== item.actor) continue;
+                        const previous = map.get(item.actor);
+                        if (!previous || item.value.time > previous.value.time) map.set(item.actor, item);
+                    }
+                    return map;
+                });
+                const guestbookProfile = account => guestbookProfileMap.value.get(account);
+                const guestbookName = (account, guestHandle) =>
+                    guestbookProfile(account)?.value.name?.trim() ||
+                    (guestHandle ? '@' + guestHandle : guestHandle === undefined ? '…' : 'Unknown');
+
+                // One shared discovery reads this visitor's Trust choices.
+                const { objects: trusts, isFirstPoll: trustLoading, error: trustError } =
+                    useGraffitiDiscover(() => session.value?.actor ? [session.value.actor] : [], trustSchema);
+                const ownTrusts = computed(() => trusts.value.filter(item =>
+                    item.actor === session.value?.actor && item.value.account === owner));
+                const trusted = computed(() => ownTrusts.value.length > 0);
+                const trustBusy = ref(false);
+                const trustActionError = ref("");
+                async function toggleTrust() {
+                    if (session.value === null) {
+                        try {
+                            await graffiti.login();
+                        } catch (error) {
+                            trustActionError.value = error.message || "Could not log in.";
+                        }
+                        return;
+                    }
+                    if (!session.value || trustBusy.value) return;
+                    trustBusy.value = true;
+                    trustActionError.value = "";
+                    try {
+                        if (trusted.value) {
+                            const results = await Promise.allSettled(
+                                ownTrusts.value.map(item => graffiti.delete(item, session.value))
+                            );
+                            const failed = results.find(result => result.status === "rejected");
+                            if (failed) throw failed.reason;
+                        } else {
+                            await graffiti.post({
+                                value: { activity: "Trust", account: owner, time: Date.now(), "confirm with guard": true },
+                                channels: [session.value.actor],
+                            }, session.value);
+                        }
+                    } catch (error) {
+                        trustActionError.value = error.message || "Could not update trust.";
+                    } finally {
+                        trustBusy.value = false;
+                    }
+                }
+
+                const message = ref("");
+                const posting = ref(false);
+                const postError = ref("");
+                const deletingEntry = ref({});
+                const guestbookActionError = ref("");
+                async function signGuestbook() {
+                    const text = message.value.trim();
+                    if (!session.value || !text || posting.value) return;
+                    posting.value = true;
+                    postError.value = "";
+                    try {
+                        await graffiti.post({
+                            value: { content: text, time: Date.now(), "guestbook account": owner },
+                            channels: [owner],
+                        }, session.value);
+                        message.value = "";
+                    } catch (error) {
+                        postError.value = error.message || "Could not sign the guestbook.";
+                    } finally {
+                        posting.value = false;
+                    }
+                }
+                async function deleteEntry(entry) {
+                    if (!session.value || entry.actor !== session.value.actor || deletingEntry.value[entry.url]) return;
+                    deletingEntry.value[entry.url] = true;
+                    guestbookActionError.value = "";
+                    try {
+                        await graffiti.delete(entry, session.value);
+                    } catch (error) {
+                        guestbookActionError.value = error.message || "Could not delete your note.";
+                    } finally {
+                        delete deletingEntry.value[entry.url];
+                    }
+                }
+                return {
+                    session, handle, profile, profileLoading, profileError, isOwner, messageHref,
+                    editingProfile, profileName, profileBio, bioEditorReady, bioEditorLoading, bioEditorHost,
+                    picturePreview, photoInput,
+                    profileSaving, profileDeleting, confirmingProfileDelete, deleteProfileButton, keepProfileButton,
+                    editError, editMessage, startProfileEdit, choosePicture,
+                    selectPicture, cancelProfileEdit, saveProfile, requestProfileDelete, keepProfile, deleteProfile,
+                    connections, connectionsLoading, connectionsError, connectionProfilesError,
+                    connectionProfile, friendName, friendPageHref, positionFriendTooltip,
+                    editingConnections, draftConnections, connectionHandle,
+                    addingConnection, savingConnections, connectionActionError, connectionMessage,
+                    startConnectionsEdit, addConnection, moveConnection, removeConnection, saveConnections,
+                    guestbook, guestbookLoading, guestbookError, guestbookProfilesError,
+                    guestbookProfile, guestbookName, message, posting, postError,
+                    deletingEntry, guestbookActionError, signGuestbook, deleteEntry,
+                    trusted, trustLoading, trustError, trustBusy, trustActionError,
+                    toggleTrust, renderBio: text => markdown.render(text || ""),
+                    date: time => new Date(time).toLocaleDateString(),
+                };
+            },
+        }).use(GraffitiPlugin, { graffiti: new window.Graffiti() }).mount("#page-app");
+    </script>
+</head>
+<body>
+<div id="page-app">Loading…</div>
+<template id="page-template">
+    <div class="shell">
+        <header class="masthead">
+            <h1>{{ profile?.value.name?.trim() || 'Unnamed' }}</h1>
+        </header>
+        <div class="columns">
+            <aside>
+                <section class="card">
+                    <h2 class="section-heading">About me
+                        <button v-if="isOwner && !editingProfile && !profileLoading" type="button"
+                                aria-label="Edit profile" @click="startProfileEdit">Edit</button>
+                    </h2>
+                    <div class="card-content">
+                        <div class="avatar">
+                            <img v-if="editingProfile && picturePreview" :src="picturePreview" alt="Selected profile picture preview">
+                            <graffiti-get-media v-else-if="profile" :url="profile.value['profile picture']"
+                                                :accept="{ types: ['image/*'] }" v-slot="{ media }">
+                                <img v-if="media" :src="media.dataUrl" :alt="(profile.value.name?.trim() || 'Unnamed') + '’s profile picture'">
+                                <span v-else aria-hidden="true">👤</span>
+                            </graffiti-get-media>
+                            <span v-else aria-hidden="true">👤</span>
+                            <button v-if="isOwner && editingProfile" type="button" class="photo-action"
+                                    :disabled="profileSaving || profileDeleting" @click="choosePicture"><span>Change photo</span></button>
+                        </div>
+                        <input ref="photoInput" class="visually-hidden" type="file" accept="image/*"
+                               tabindex="-1" aria-label="Choose a profile picture" @change="selectPicture">
+                        <template v-if="!editingProfile">
+                            <h2 class="profile-name">{{ profile?.value.name?.trim() || 'Unnamed' }}</h2>
+                            <p class="handle" v-if="handle">@{{ handle }}</p>
+                            <p v-if="profileError" class="error" role="status">Could not load this profile. Retrying…</p>
+                            <p v-else-if="profileLoading" class="note">Loading profile…</p>
+                            <div v-else-if="profile?.value.bio?.trim()" class="bio" v-html="renderBio(profile.value.bio)"></div>
+                        </template>
+                        <form v-else class="profile-edit-form" @submit.prevent="saveProfile">
+                            <label for="profile-name">Name</label>
+                            <input id="profile-name" v-model.trim="profileName" required maxlength="100" placeholder="Ada Lovelace">
+                            <p class="handle" v-if="handle">@{{ handle }}</p>
+                            <label id="profile-bio-label">Bio</label>
+                            <p v-if="bioEditorLoading" class="note" role="status">Loading editor…</p>
+                            <div ref="bioEditorHost" class="bio-editor" aria-labelledby="profile-bio-label"></div>
+                            <textarea v-show="!bioEditorReady && !bioEditorLoading" id="profile-bio" v-model="profileBio"
+                                      class="bio-editor-fallback" maxlength="2000" aria-labelledby="profile-bio-label"
+                                      placeholder="I build little tools for a friendlier web…"></textarea>
+                            <div class="profile-actions">
+                                <button type="submit" :disabled="profileSaving || profileDeleting || confirmingProfileDelete || bioEditorLoading">{{ profileSaving ? 'Saving…' : 'Save profile' }}</button>
+                                <button type="button" :disabled="profileSaving || profileDeleting" @click="cancelProfileEdit">Cancel</button>
+                            </div>
+                            <div v-if="isOwner && profile" class="profile-delete" :aria-busy="profileDeleting">
+                                <button v-if="!confirmingProfileDelete" ref="deleteProfileButton" type="button"
+                                        :disabled="profileSaving || profileLoading || !!profileError" @click="requestProfileDelete">Delete profile</button>
+                                <div v-else class="profile-delete-confirmation" role="group" aria-labelledby="delete-profile-heading">
+                                    <p id="delete-profile-heading"><strong>Delete your profile?</strong></p>
+                                    <p>This also affects other apps that use this profile. Your account, page, friends, and guestbook will stay.</p>
+                                    <div class="profile-actions">
+                                        <button type="button" :disabled="profileDeleting || profileSaving || profileLoading || !!profileError"
+                                                @click="deleteProfile">{{ profileDeleting ? 'Deleting…' : 'Yes, delete profile' }}</button>
+                                        <button ref="keepProfileButton" type="button" :disabled="profileDeleting" @click="keepProfile">Keep profile</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </form>
+                        <p v-if="editError" class="error" role="alert">{{ editError }}</p>
+                        <p v-if="editMessage" class="note" role="status">{{ editMessage }}</p>
+                    </div>
+                </section>
+                <div class="card">
+                    <div class="card-content">
+                        <a class="message-button" :href="messageHref">💬 Message Me</a>
+                    </div>
+                </div>
+                <section class="card trust-card">
+                    <h2>Trust</h2>
+                    <div class="card-content">
+                        <button type="button" :aria-pressed="trusted"
+                                :disabled="session === undefined || (session && (trustLoading || trustBusy))"
+                                @click="toggleTrust">{{ trustBusy ? 'Saving…' : trusted ? '✓ Trusted' : '🤝 Trust' }}</button>
+                        <p v-if="trustError" class="error" role="status">Could not load Trust choices. Retrying…</p>
+                        <p v-if="trustActionError" class="error" role="alert">{{ trustActionError }}</p>
+                    </div>
+                </section>
+            </aside>
+            <main>
+                <section class="card">
+                    <h2 class="section-heading">Top Friends
+                        <button v-if="isOwner && !editingConnections && !connectionsLoading && !connectionsError"
+                                type="button" aria-label="Edit friends" @click="startConnectionsEdit">Edit</button>
+                    </h2>
+                    <div class="card-content">
+                        <p v-if="connectionsError" class="error" role="status">Could not load friends. Retrying…</p>
+                        <p v-else-if="connectionsLoading" class="note">Loading friends…</p>
+                        <template v-else-if="!editingConnections">
+                            <p v-if="!connections.length" class="note">No friends yet.</p>
+                            <div v-else class="connection-grid">
+                                <graffiti-actor-to-handle v-for="account in connections" :key="account" :actor="account"
+                                                          v-slot="{ handle: friendHandle }">
+                                    <a class="connection-person" :href="friendHandle ? friendPageHref(friendHandle) : undefined"
+                                       :aria-label="friendHandle ? 'Visit ' + friendName(account, friendHandle) + ' on MyPage' : undefined"
+                                       @mouseenter="positionFriendTooltip" @focus="positionFriendTooltip">
+                                        <div class="connection-photo">
+                                            <graffiti-get-media v-if="connectionProfile(account)"
+                                                                :url="connectionProfile(account).value['profile picture']"
+                                                                :accept="{ types: ['image/*'] }" v-slot="{ media }">
+                                                <img v-if="media" :src="media.dataUrl" :alt="friendName(account, friendHandle) + '’s picture'">
+                                                <span v-else aria-hidden="true">👤</span>
+                                            </graffiti-get-media>
+                                            <span v-else aria-hidden="true">👤</span>
+                                        </div>
+                                        <strong>{{ friendName(account, friendHandle) }}</strong>
+                                        <span v-if="friendHandle" class="connection-details">
+                        <span v-if="connectionProfile(account)?.value.name?.trim()">{{ friendName(account, friendHandle) }}</span>
+                        <span>@{{ friendHandle }}</span>
+                      </span>
+                                    </a>
+                                </graffiti-actor-to-handle>
+                            </div>
+                        </template>
+                        <div v-if="editingConnections" class="connection-editor">
+                            <p v-if="!draftConnections.length" class="note">Add someone to get started.</p>
+                            <graffiti-actor-to-handle v-for="(account, index) in draftConnections" :key="account"
+                                                      :actor="account" v-slot="{ handle: friendHandle }">
+                                <div class="connection-row">
+                                    <div class="connection-photo">
+                                        <graffiti-get-media v-if="connectionProfile(account)"
+                                                            :url="connectionProfile(account).value['profile picture']"
+                                                            :accept="{ types: ['image/*'] }" v-slot="{ media }">
+                                            <img v-if="media" :src="media.dataUrl" :alt="friendName(account, friendHandle) + '’s picture'">
+                                            <span v-else aria-hidden="true">👤</span>
+                                        </graffiti-get-media>
+                                        <span v-else aria-hidden="true">👤</span>
+                                    </div>
+                                    <div class="connection-identity">
+                                        <strong>{{ friendName(account, friendHandle) }}</strong>
+                                        <small v-if="friendHandle && connectionProfile(account)?.value.name?.trim()">@{{ friendHandle }}</small>
+                                    </div>
+                                    <div class="connection-controls">
+                                        <button type="button" :aria-label="'Move ' + friendName(account, friendHandle) + ' up'"
+                                                :disabled="savingConnections || index === 0" @click="moveConnection(index, -1)">↑</button>
+                                        <button type="button" :aria-label="'Move ' + friendName(account, friendHandle) + ' down'"
+                                                :disabled="savingConnections || index === draftConnections.length - 1"
+                                                @click="moveConnection(index, 1)">↓</button>
+                                        <button type="button" :aria-label="'Remove ' + friendName(account, friendHandle)"
+                                                :disabled="savingConnections" @click="removeConnection(index)">Remove</button>
+                                    </div>
+                                </div>
+                            </graffiti-actor-to-handle>
+                            <form class="connection-add" @submit.prevent="addConnection">
+                                <input v-model="connectionHandle" aria-label="Username or full handle to add" placeholder="username or full handle">
+                                <button type="submit" :disabled="addingConnection || savingConnections">
+                                    {{ addingConnection ? 'Adding…' : 'Add' }}
+                                </button>
+                            </form>
+                            <div class="connection-actions">
+                                <button type="button" :disabled="savingConnections" @click="saveConnections">
+                                    {{ savingConnections ? 'Saving…' : 'Save friends' }}
+                                </button>
+                                <button type="button" :disabled="savingConnections" @click="editingConnections = false">Cancel</button>
+                            </div>
+                        </div>
+                        <p v-if="(editingConnections ? draftConnections.length : connections.length) && connectionProfilesError"
+                           class="error" role="status">Could not load some friend profiles. Retrying…</p>
+                        <p v-if="connectionActionError" class="error" role="alert">{{ connectionActionError }}</p>
+                        <p v-if="connectionMessage" class="note" role="status">{{ connectionMessage }}</p>
+                    </div>
+                </section>
+                <section class="card">
+                    <h2>Guestbook ✎</h2>
+                    <div class="card-content">
+                        <form v-if="session" class="guestbook-form" @submit.prevent="signGuestbook">
+                            <input v-model="message" maxlength="300" required
+                                   aria-label="Guestbook message" placeholder="Leave a little note…">
+                            <button type="submit" :disabled="posting">{{ posting ? 'Posting…' : 'Sign guestbook' }}</button>
+                        </form>
+                        <button v-else-if="session === null" @click="$graffiti.login()">Log in to say hi</button>
+                        <p v-if="postError" class="error" role="alert">{{ postError }}</p>
+                        <p v-if="guestbookActionError" class="error" role="alert">{{ guestbookActionError }}</p>
+                        <p v-if="guestbookError" class="error" role="status">Could not load the guestbook. Retrying…</p>
+                        <p v-else-if="guestbookLoading" class="note">Loading notes…</p>
+                        <p v-else-if="!guestbook.length" class="note">No notes yet. Be the first to say hi!</p>
+                        <graffiti-actor-to-handle v-for="(entry, index) in guestbook" :key="entry.url"
+                                                  :actor="entry.actor" v-slot="{ handle: guestHandle }">
+                            <div class="entry" :class="{ 'entry--first': index === 0 }">
+                                <a class="entry-avatar" :href="guestHandle ? friendPageHref(guestHandle) : undefined"
+                                   :aria-label="guestHandle ? 'Visit ' + guestbookName(entry.actor, guestHandle) + ' on MyPage' : undefined">
+                                    <graffiti-get-media v-if="guestbookProfile(entry.actor)"
+                                                        :url="guestbookProfile(entry.actor).value['profile picture']"
+                                                        :accept="{ types: ['image/*'] }" v-slot="{ media }">
+                                        <img v-if="media" :src="media.dataUrl"
+                                             :alt="guestbookName(entry.actor, guestHandle) + '’s profile picture'">
+                                        <span v-else aria-hidden="true">👤</span>
+                                    </graffiti-get-media>
+                                    <span v-else aria-hidden="true">👤</span>
+                                </a>
+                                <div class="entry-content">
+                                    <strong>
+                                        <a v-if="guestHandle" :href="friendPageHref(guestHandle)">{{ guestbookName(entry.actor, guestHandle) }}</a>
+                                        <span v-else>{{ guestbookName(entry.actor, guestHandle) }}</span>
+                                    </strong>
+                                    <small> · {{ date(entry.value.time) }}</small>
+                                    <p>{{ entry.value.content }}</p>
+                                    <button v-if="session?.actor === entry.actor" type="button"
+                                            :disabled="!!deletingEntry[entry.url]" @click="deleteEntry(entry)">
+                                        {{ deletingEntry[entry.url] ? 'Deleting…' : 'Delete' }}
+                                    </button>
+                                </div>
+                            </div>
+                        </graffiti-actor-to-handle>
+                        <p v-if="guestbook.length && guestbookProfilesError" class="error" role="status">
+                            Could not load some guestbook profiles. Retrying…
+                        </p>
+                    </div>
+                </section>
+            </main>
+        </div>
+    </div>
+</template>
+</body>
+</html>

@@ -30,6 +30,14 @@ fluid.def("fluid.liveExample", {
     // {String} "live" for a complete example, edited and run, or "syntax" for one indicative of syntax alone, shown
     // but neither editable nor run
     mode: "live",
+    // Key bindings preceding, and so overriding, CodeMirror's default keymap - by key in CodeMirror's notation, the name of
+    // a command of @codemirror/commands, or null to remove the binding - see fluid.codemirror6.resolveKeyBindings
+    keyBindings: {
+        // Kill to the end of the line, as in Emacs and macOS
+        "Ctrl-k": "deleteToLineEnd",
+        // Delete the whole line, in place of deleting the word before the cursor
+        "Ctrl-Backspace": "deleteLine"
+    },
     controller: {
         $bindable: {
             bind: "fluid.liveExample.bind({self}, {self}.view.renderedContainer)",
@@ -298,7 +306,7 @@ fluid.liveExample.bind = function (self, root) {
     const state = {root, created: [], createdKeys: new Map(), introduced: new Set(), destroyed: false, view: null};
     // Rendered statically, e.g. into a page built by wend, the example is its code alone
     if (!fluid.isOutputDocument(root.ownerDocument)) {
-        const code = self.code, kind = self.kind;
+        const code = self.code, kind = self.kind, keyBindings = fluid.unwrapProxy(self.keyBindings);
         state.instancePane = root.querySelector(".fl-live-example-instance");
         state.consoleLines = root.querySelector(".fl-live-example-console-lines");
         state.console = fluid.liveExample.makeConsole(state.consoleLines);
@@ -312,7 +320,7 @@ fluid.liveExample.bind = function (self, root) {
                 const runOnce = text => kind === "vue" ? fluid.liveExample.runSfc(state, text) : fluid.liveExample.run(state, text);
                 let last = null;
                 state.view = codemirror6.fluidEditor({
-                    parent: sourcePane, doc: code, kind, readOnly: !live,
+                    parent: sourcePane, doc: code, kind, readOnly: !live, keyBindings,
                     onDiagnostics: (diagnostics, text) => {
                         const clean = !diagnostics.some(diagnostic => diagnostic.severity === "error");
                         if (live && clean && text !== last) {

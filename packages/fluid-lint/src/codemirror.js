@@ -6,6 +6,7 @@
 import {EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, tooltips} from "@codemirror/view";
 import {EditorState, Compartment, StateEffect, Transaction} from "@codemirror/state";
 import {defaultKeymap, history, historyKeymap, indentWithTab} from "@codemirror/commands";
+import * as commands from "@codemirror/commands";
 import {syntaxHighlighting, defaultHighlightStyle, HighlightStyle, bracketMatching, indentOnInput, LanguageSupport} from "@codemirror/language";
 import {javascriptLanguage} from "@codemirror/lang-javascript";
 import {html} from "@codemirror/lang-html";
@@ -127,6 +128,8 @@ const compactTooltips = EditorView.baseTheme({
  * ancestor which contains its paint, e.g. Infusion's editing panel, or is transformed, e.g. a shape on tldraw's canvas -
  * against which a fixed position is read rather than against the window, drawing the tooltip off to the side or not at
  * all
+ * @property {Object<String, String|Function|null>} [keyBindings] - Key bindings preceding, and so overriding, CodeMirror's
+ * default keymap - by key, the name of a command of @codemirror/commands, or a function - see resolveKeyBindings
  */
 
 /**
@@ -134,7 +137,7 @@ const compactTooltips = EditorView.baseTheme({
  * @param {FluidEditorOptions} options - Its options
  * @return {EditorView} The editor
  */
-export const fluidEditor = function ({parent, doc, kind = "js", onChange, onDiagnostics, extraDiagnostics, readOnly = false, style = false, tooltipPosition = "absolute"}) {
+export const fluidEditor = function ({parent, doc, kind = "js", onChange, onDiagnostics, extraDiagnostics, readOnly = false, style = false, tooltipPosition = "absolute", keyBindings}) {
     const language = new Compartment();
     return new EditorView({
         parent,
@@ -143,7 +146,7 @@ export const fluidEditor = function ({parent, doc, kind = "js", onChange, onDiag
             extensions: [
                 lineNumbers(), highlightActiveLineGutter(), highlightActiveLine(), drawSelection(), history(), indentOnInput(),
                 bracketMatching(), syntaxHighlighting(runeHighlightStyle), syntaxHighlighting(defaultHighlightStyle, {fallback: true}),
-                keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
+                keymap.of([...resolveKeyBindings(keyBindings), ...defaultKeymap, ...historyKeymap, indentWithTab]),
                 language.of(kind === "vue" ? fluidSfc() : kind === "json" ? json() : fluidJavaScript()),
                 lintGutter(), fluidLinter(kind, onDiagnostics, extraDiagnostics, style),
                 tooltips({position: tooltipPosition}), compactTooltips,
@@ -159,6 +162,27 @@ export const fluidEditor = function ({parent, doc, kind = "js", onChange, onDiag
 };
 
 export {lint, isFragment, lintCss, lintMarkup, lintJsStyle};
+
+// Every command of @codemirror/commands, by its own name, e.g. `deleteToLineEnd` - by which key bindings name them
+export {commands};
+
+/**
+ * Resolve the key bindings an editor's options hold into CodeMirror's, to precede its default keymap and so override it.
+ * Each is held by its key, in CodeMirror's notation, e.g. "Ctrl-k" or "Mod-Shift-z", as the name of a command of
+ * @codemirror/commands, e.g. "deleteToLineEnd", or as a function taking the EditorView - or as null, binding none, so
+ * that configuration may remove a binding it does not want
+ * @param {Object<String, String|Function|null>} [bindings] - The bindings, by key
+ * @return {Object[]} The bindings, as CodeMirror's KeyBinding records `{key, run, preventDefault}`
+ */
+export const resolveKeyBindings = function (bindings) {
+    return Object.entries(bindings || {}).filter(([, command]) => command).map(([key, command]) => {
+        const run = typeof command === "function" ? command : commands[command];
+        if (typeof run !== "function") {
+            console.warn(`Key binding for ${key} names no command of @codemirror/commands: ${command}`);
+        }
+        return typeof run === "function" ? {key, run, preventDefault: true} : null;
+    }).filter(binding => binding);
+};
 
 // The parts of CodeMirror 6 which Infusion's other editors use, e.g. the source view of its static editing, from the
 // one copy of CodeMirror 6 which every editor of a page must share - an editor rejects the extensions of another copy
