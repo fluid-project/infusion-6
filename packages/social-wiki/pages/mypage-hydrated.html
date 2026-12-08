@@ -683,7 +683,9 @@ fluid.blockEditor.listen = function (container) {
             fluid.blockEditor.hideDropCaret();
         } else if (fluid.blockEditor.carriesFiles(event.dataTransfer) || fluid.blockEditor.carriesPTF(event.dataTransfer) || textOntoIsland) {
             event.preventDefault();
-            event.dataTransfer.dropEffect = "copy";
+            // A widget dragged by its grip within this page is moved - see the drop, below
+            const movable = ["move", "copyMove", "linkMove", "all"].includes(event.dataTransfer.effectAllowed);
+            event.dataTransfer.dropEffect = fluid.blockEditor.grip.dragging && movable ? "move" : "copy";
             fluid.blockEditor.showDropCaret(fluid.blockEditor.dropTarget(record, event, islandOf(event.target), editableOf,
                 fluid.blockEditor.carriesFiles(event.dataTransfer)));
         } else {
@@ -712,8 +714,20 @@ fluid.blockEditor.listen = function (container) {
             event.stopPropagation();
             const target = fluid.blockEditor.dropTarget(record, event, island, editableOf, files.length > 0);
             const slot = target ? fluid.blockEditor.dropSlot(record, target) : null;
+            // The grip's drag, should this drop be the end of it - one whose end was never heard is not taken for it
+            const dragging = fluid.blockEditor.grip.dragging && fluid.blockEditor.grip.dragging.ptf === text ? fluid.blockEditor.grip.dragging : null;
             if (slot && files.length > 0) {
                 fluid.blockEditor.dropFiles(record, slot, files);
+            } else if (slot && dragging) {
+                // A widget dragged by its grip within this page is moved there, rather than copied - or, dropped onto another
+                // widget, changes places with it. Dropped onto itself, it stays
+                if (target.kind === "island" && target.island === dragging.island) {
+                    // Stays
+                } else if (target.kind === "island" && !target.image) {
+                    fluid.blockEditor.swapWidgets(dragging, {record, island: target.island});
+                } else {
+                    fluid.blockEditor.moveWidget(record, slot, text, dragging);
+                }
             } else if (slot) {
                 fluid.blockEditor.pasteWidget(record, slot, text);
             }
@@ -810,6 +824,17 @@ fluid.blockEditor.listen = function (container) {
             fluid.blockEditor.grip.hide();
         }
     });
+    // Leaving the blocks, other than onto the grip itself, or the focus leaving them, dismisses it
+    container.addEventListener("pointerleave", event => {
+        if (!fluid.blockEditor.grip.holds(event.relatedTarget)) {
+            fluid.blockEditor.grip.hide();
+        }
+    });
+    container.addEventListener("focusout", event => {
+        if (!container.contains(event.relatedTarget) && !fluid.blockEditor.grip.holds(event.relatedTarget)) {
+            fluid.blockEditor.grip.hide();
+        }
+    });
     return record;
 };
 
@@ -818,7 +843,10 @@ fluid.blockEditor.listen = function (container) {
 fluid.blockEditor.grip = {
     element: null,
     record: null,
-    island: null
+    island: null,
+    // The widget being dragged from the grip, `{record, island, ptf}`, whilst the drag is under way - a drop within this
+    // page moves it, rather than copying it
+    dragging: null
 };
 
 /**
@@ -833,13 +861,34 @@ fluid.blockEditor.grip.make = function () {
     grip.setAttribute("aria-hidden", "true");
     grip.title = "Drag this widget onto another page, or elsewhere in this one";
     grip.hidden = true;
+    // Leaving the grip, other than back onto its widget, dismisses it
+    grip.addEventListener("pointerleave", event => {
+        const island = fluid.blockEditor.grip.island;
+        if (!(island && event.relatedTarget instanceof Node && island.contains(event.relatedTarget))) {
+            fluid.blockEditor.grip.hide();
+        }
+    });
+    // A click on the grip, rather than a drag from it, selects its widget, as a click on the widget itself would
+    grip.addEventListener("click", event => {
+        const {record, island} = fluid.blockEditor.grip;
+        if (record && island && island.isConnected) {
+            event.preventDefault();
+            fluid.blockEditor.selectIsland(record, island);
+        }
+    });
+    grip.addEventListener("dragend", () => {
+        fluid.blockEditor.grip.dragging = null;
+        fluid.blockEditor.grip.hide();
+    });
     grip.addEventListener("dragstart", event => {
         const {record, island} = fluid.blockEditor.grip;
         const copied = record && island && island.isConnected ? fluid.blockEditor.copyIsland(record, island) : null;
         if (copied) {
             event.dataTransfer.setData(fluid.blockEditor.ptfDragType, copied.ptf);
             event.dataTransfer.setData("text/plain", copied.ptf);
-            event.dataTransfer.effectAllowed = "copy";
+            // Moved within this page, copied onto another
+            event.dataTransfer.effectAllowed = "copyMove";
+            fluid.blockEditor.grip.dragging = {record, island, ptf: copied.ptf};
             // What is dragged is pictured as the whole of the widget, from the point at which the grip was pressed
             const rect = island.getBoundingClientRect();
             event.dataTransfer.setDragImage(island, event.clientX - rect.left, event.clientY - rect.top);
@@ -867,6 +916,17 @@ fluid.blockEditor.grip.show = function (record, island) {
     grip.element.style.top = (bounds.top - origin.top + origin.scrollTop) + "px";
     grip.element.style.left = (bounds.left - origin.left + origin.scrollLeft) + "px";
 };
+
+/**
+ * Determine whether a node is the grip, or within it
+ * @param {Node|null} node - The node
+ * @return {Boolean} `true` if it is
+ */
+fluid.blockEditor.grip.holds = node => !!(node && fluid.blockEditor.grip.element && fluid.blockEditor.grip.element.contains(node));
+
+// Scrolling, which leaves the grip where its widget was, or the window losing the focus, dismisses it
+window.addEventListener("scroll", () => fluid.blockEditor.grip.hide(), true);
+window.addEventListener("blur", () => fluid.blockEditor.grip.hide());
 
 /**
  * Hide the grip, unless a drag from it is under way
@@ -1107,15 +1167,27 @@ fluid.blockEditor.splice = function (record, first, last, markdown, focus) {
     const replaced = (rewrap ? markdown.split("\n\n").map(paragraph => /^[#><-]|^\d+\./.test(paragraph) ? paragraph :
         fluid.markdownSerializer.wrapParagraph(paragraph, width)).join("\n\n") : markdown).split("\n");
     lines.splice(start, end - start, ...replaced);
-    const text = lines.join("\n");
+    fluid.blockEditor.setSource(record, lines.join("\n"), focus);
+};
+
+/**
+ * Set a container's source, and announce it, as "fluid-block-edit-source" - unless the record holds its source back,
+ * as `holdSource`, whilst several edits make up one, e.g. a widget moved within it
+ * @param {Object} record - The container's record
+ * @param {String} text - Its new source
+ * @param {Object} [focus] - Where to restore focus once the source has rendered, `{index, atEnd}`
+ */
+fluid.blockEditor.setSource = function (record, text, focus) {
     clearTimeout(record.liveTimer);
     record.source = text;
-    // The blocks are those of the source as now spliced, at once - a further splice before it is rendered, e.g. the
+    // The blocks are those of the source as now set, at once - a further splice before it is rendered, e.g. the
     // commit of a block left after its live commit, must replace the lines its block now holds, not those it held
     record.blocks = fluid.blockEditor.segment(text, record.renderer);
     record.before = null;
     record.focus = focus || null;
-    fluid.blockEditor.announce(record, "fluid-block-edit-source", {text});
+    if (!record.holdSource) {
+        fluid.blockEditor.announce(record, "fluid-block-edit-source", {text});
+    }
 };
 
 /**
@@ -1321,8 +1393,21 @@ fluid.blockEditor.selectIsland = function (record, island) {
     record.selectedIsland = island;
     if (island) {
         island.setAttribute(fluid.blockEditor.selectedAttribute, "");
+        // One widget is selected in the page, whichever of its containers holds it - so that Delete, or a copy, acts on
+        // the widget last pressed on, and never also on one left selected in another container, e.g. another column
+        const previous = fluid.blockEditor.selectedRecord;
+        if (previous && previous !== record && previous.selectedIsland) {
+            previous.selectedIsland.removeAttribute(fluid.blockEditor.selectedAttribute);
+            previous.selectedIsland = null;
+        }
+        fluid.blockEditor.selectedRecord = record;
+    } else if (fluid.blockEditor.selectedRecord === record) {
+        fluid.blockEditor.selectedRecord = null;
     }
 };
+
+// The record of the container holding the widget selected in the page, if any - see fluid.blockEditor.selectIsland
+fluid.blockEditor.selectedRecord = null;
 
 /**
  * Flash a short message over an element, e.g. "Copied" over a widget copied to the clipboard, fading after a moment -
@@ -1579,21 +1664,49 @@ fluid.blockEditor.showDropCaret = function (place) {
         const rect = place.rect;
         const kind = place.kind === "empty" ? "block" : place.kind;
         caret.setAttribute("data-fluid-drop-kind", kind);
+        // Whilst it shows, the outline of a widget selected is hidden, so that the caret is not lost in it
+        document.documentElement.classList.add("fluid-block-dropping");
         const origin = fluid.blockEditor.placementOrigin(caret);
         const left = rect.left - origin.left + origin.scrollLeft, top = rect.top - origin.top + origin.scrollTop;
-        // A bar in the gap above or below the block - halfway into the margin, where there is one
-        const barTop = place.before ? top - 4 : place.kind === "empty" ? top : top + rect.height + 2;
+        // A bar in the gap above or below the block - at the midpoint of the gap between it and its neighbour, so that
+        // the gap shows one place, whether the drag is over the bottom of the block above it or the top of the one below
+        const barTop = place.kind === "empty" ? top : fluid.blockEditor.gapLine(place.element, place.before, rect) - origin.top + origin.scrollTop - 1;
         Object.assign(caret.style, kind === "text" ? {left: left + "px", top: top + "px", width: "", height: rect.height + "px"} :
             kind === "block" ? {left: left + "px", top: barTop + "px", width: rect.width + "px", height: ""} :
                 {left: left + "px", top: top + "px", width: rect.width + "px", height: rect.height + "px"});
     } else if (caret) {
         caret.remove();
+        document.documentElement.classList.remove("fluid-block-dropping");
     }
 };
 
 /**
  * Cease showing where something dragged would land
  */
+/**
+ * The line, in the viewport, at the midpoint of the gap above or below a block - between it and the neighbouring block,
+ * should there be one, or else just beyond its edge
+ * @param {Element|undefined} element - The block's element
+ * @param {Boolean} before - `true` for the gap above it, else that below it
+ * @param {DOMRect} rect - The block's place in the viewport
+ * @return {Number} The line's offset from the top of the viewport
+ */
+fluid.blockEditor.gapLine = function (element, before, rect) {
+    const isBlock = one => one && !one.hasAttribute("data-fluid-edit-ui") && one.getClientRects().length > 0;
+    let neighbour = element ? (before ? element.previousElementSibling : element.nextElementSibling) : null;
+    while (neighbour && !isBlock(neighbour)) {
+        neighbour = before ? neighbour.previousElementSibling : neighbour.nextElementSibling;
+    }
+    const near = neighbour ? neighbour.getBoundingClientRect() : null;
+    let togo;
+    if (before) {
+        togo = near && near.bottom <= rect.top ? (near.bottom + rect.top) / 2 : rect.top - 3;
+    } else {
+        togo = near && near.top >= rect.bottom ? (rect.bottom + near.top) / 2 : rect.bottom + 3;
+    }
+    return togo;
+};
+
 fluid.blockEditor.hideDropCaret = () => {
     fluid.blockEditor.showDropCaret(null);
 };
@@ -1755,10 +1868,7 @@ fluid.blockEditor.removeIsland = function (record, island) {
             const all = record.source.split("\n");
             const end = block.endLine < all.length && all[block.endLine].trim() === "" ? block.endLine + 1 : block.endLine;
             all.splice(block.startLine, end - block.startLine);
-            const text = all.join("\n");
-            record.source = text;
-            record.before = null;
-            fluid.blockEditor.announce(record, "fluid-block-edit-source", {text});
+            fluid.blockEditor.setSource(record, all.join("\n"));
         } else {
             fluid.blockEditor.splice(record, index, index, lines.join("\n"));
         }
@@ -1875,6 +1985,89 @@ fluid.blockEditor.pasteWidget = function (record, slot, text) {
         const {markup, files} = fluid.blockEditor.widgetFromParts(parts, record.source);
         fluid.blockEditor.announce(record, "fluid-block-edit-files", {files});
         fluid.blockEditor.fillSlotWith(record, slot, markup);
+    }
+};
+
+/**
+ * Move a widget, dragged by its grip, to a slot in a container of this page - its own, or another. It is placed in the
+ * slot, keeping its `fluid-id` where that is unused there, and then removed from where it was. Within one container,
+ * it is placed under a fresh id, so that the element it leaves is still found by its own, and given its own back once
+ * that is removed - the source announced once, as one edit
+ * @param {Object} record - The record of the container dropped into
+ * @param {BlockSlot} slot - Where it is dropped
+ * @param {String} text - The PTF document dragged
+ * @param {Object} from - Where it was dragged from, `{record, island}`, as `fluid.blockEditor.grip.dragging`
+ */
+fluid.blockEditor.moveWidget = function (record, slot, text, from) {
+    const parts = fluid.ptf.decode(text);
+    if (fluid.isUnavailable(parts)) {
+        console.error("Edit in Infusion: the widget dragged holds no PTF document which can be read", parts);
+    } else {
+        const same = from.record === record;
+        const oldId = from.island.getAttribute("fluid-id");
+        const keepsId = !same && !record.source.includes(`fluid-id="${oldId}"`);
+        const {markup, files, id} = fluid.blockEditor.widgetFromParts(parts, record.source, keepsId ? oldId : undefined);
+        fluid.blockEditor.announce(record, "fluid-block-edit-files", {files});
+        record.holdSource = same;
+        fluid.blockEditor.fillSlotWith(record, slot, markup);
+        fluid.blockEditor.removeIsland(from.record, from.island);
+        if (same) {
+            record.holdSource = false;
+            const restored = record.source.includes(`fluid-id="${oldId}"`) ? record.source :
+                record.source.replace(`fluid-id="${id}"`, `fluid-id="${oldId}"`);
+            fluid.blockEditor.setSource(record, restored);
+        }
+    }
+};
+
+/**
+ * Swap two widgets of this page, each standing in the place of the other - in one container, or in two. Each is first
+ * written back into the source with the state it now holds. A widget whose `fluid-id` is held by another in the
+ * container it moves to is given a fresh one there
+ * @param {Object} one - The first, `{record, island}`
+ * @param {Object} other - The second, `{record, island}`
+ */
+fluid.blockEditor.swapWidgets = function (one, other) {
+    const records = one.record === other.record ? [one.record] : [one.record, other.record];
+    records.forEach(record => {
+        record.holdSource = true;
+    });
+    fluid.blockEditor.saveIsland(one.record, one.island);
+    fluid.blockEditor.saveIsland(other.record, other.island);
+    const markerOf = island => `fluid-id="${island.getAttribute("fluid-id")}"`;
+    const linesOf = record => record.source.split("\n");
+    const oneLines = linesOf(one.record), otherLines = one.record === other.record ? oneLines : linesOf(other.record);
+    const oneAt = oneLines.findIndex(line => line.includes(markerOf(one.island)));
+    const otherAt = otherLines.findIndex(line => line.includes(markerOf(other.island)));
+    records.forEach(record => {
+        record.holdSource = false;
+    });
+    if (oneAt >= 0 && otherAt >= 0) {
+        const oneLine = oneLines[oneAt], otherLine = otherLines[otherAt];
+        // A line moving into another container keeps its id unless another widget there holds it
+        const placed = (line, island, lines, at) => {
+            const rest = lines.filter((unused, index) => index !== at).join("\n");
+            const id = island.getAttribute("fluid-id");
+            let togo = line;
+            if (rest.includes(`fluid-id="${id}"`)) {
+                const layer = island.getAttribute("fluid-layers").split(/\s+/).filter(layer => layer)[0];
+                togo = line.replace(`fluid-id="${id}"`, `fluid-id="${fluid.blockEditor.allocateId(rest, layer)}"`);
+            }
+            return togo;
+        };
+        if (one.record === other.record) {
+            oneLines[oneAt] = otherLine;
+            oneLines[otherAt] = oneLine;
+            fluid.blockEditor.setSource(one.record, oneLines.join("\n"));
+        } else {
+            oneLines[oneAt] = placed(otherLine, other.island, oneLines, oneAt);
+            otherLines[otherAt] = placed(oneLine, one.island, otherLines, otherAt);
+            fluid.blockEditor.setSource(one.record, oneLines.join("\n"));
+            fluid.blockEditor.setSource(other.record, otherLines.join("\n"));
+        }
+    } else {
+        // Neither moves, but what was written back of each is announced
+        records.forEach(record => fluid.blockEditor.setSource(record, record.source));
     }
 };
 
@@ -2118,6 +2311,17 @@ fluid.blockEditor.toolbar.holds = element => !!(element && fluid.blockEditor.too
     outline: 2px solid #2b6cb0;
     outline-offset: 3px;
     border-radius: 2px;
+}
+
+/* Hidden whilst something dragged shows where it would land - see fluid.blockEditor.showDropCaret */
+.fluid-block-dropping .fluid-block-editing [data-fluid-block-selected] {
+    outline: none;
+}
+
+/* Text edited in place shows the text cursor - throughout, should anything enclosing it set a cursor of its own */
+.fluid-block-editing [contenteditable="true"],
+.fluid-block-editing [contenteditable="true"] :not(a, button, input, select, textarea, [contenteditable="false"]) {
+    cursor: text;
 }
 
 .fluid-block-flash {
@@ -3216,7 +3420,7 @@ fluid.def("sw.profilePage.editPanel", {
 });
 
 /**
- * Describe where the page's modules are bound, e.g. "infusion-6 @6.7.23 · social-wiki @6.7.23", or the root of a
+ * Describe where the page's modules are bound, e.g. "infusion-6 @6.8.0 · social-wiki @6.8.0", or the root of a
  * checkout overriding one, marked as such
  * @return {String} The description
  */
@@ -3388,8 +3592,7 @@ sw.profilePage.ai.editOf = function (page) {
  * @param {Object[]} files - The layers, as by fluid.blockEditor.layerFiles - `{layer, kind, text}` each
  */
 sw.profilePage.ai.addLayerFiles = function (files) {
-    files.forEach(file => window.swPage.addSFC(file.layer, file.kind === "sfc" ? file.text :
-        "<script>\n\"use strict\";\n" + file.text.replace(/<\/script/gi, "<\\/script") + "\n</" + "script>"));
+    sw.profilePage.addLayerFiles(files);
 };
 
 /**
@@ -3995,7 +4198,10 @@ sw.styleBar.make = function () {
  */
 sw.styleBar.clicked = function (controller, event) {
     const element = event.target && event.target.nodeType === 1 ? event.target : event.target?.parentElement;
-    const excluded = !element || element.closest(sw.styleBar.excluded);
+    // Nor anything within rich text edited by a block editor nested in a widget, e.g. a card's body - whether or not it is
+    // marked editable at the moment it is clicked
+    const excluded = !element || element.closest(sw.styleBar.excluded) ||
+        element.closest("[data-fluid-block-container] [data-fluid-block-container]");
     sw.styleBar.choose(controller, excluded ? null : element);
 };
 
@@ -4256,7 +4462,14 @@ fluid.def("sw.profilePage", {
     $layers: "fluid.component",
     // The page's owner's DID, read from the page's material <script type="application/json" id="sw-owner"> - so that a
     // copy of the page is made someone else's by that one line of data, rather than by any code
-    owner: "$compute:sw.profilePage.readOwner()",
+    // The page's owner - whose profile it shows, and who may edit it live: the account named by the page's address, as
+    // the shared site MyPage is addressed for each, e.g. mypage?/alice.graffiti.actor, or else the one written in it
+    writtenOwner: "$compute:sw.profilePage.readOwner()",
+    owner: "$compute:sw.profilePage.chooseOwner({self}.writtenOwner, {self}.sessionActor)",
+    // A link to the signed-in visitor's own page, by MyPage's convention, offered whilst they view another's
+    myHandle: "$compute:sw.profilePage.handleOf({self}.connection, {self}.sessionActor)",
+    myPageHref: "$compute:sw.profilePage.friendPageHref({self}.myHandle)",
+    showMyPage: "$compute:sw.profilePage.showMyPage({self}.sessionActor, {self}.owner, {self}.myHandle)",
     // The connection is state in the world, bound once for the life of the page - see sw.graffiti.connect
     connection: {$bindable: {bind: "sw.graffiti.connect()", onceOnly: true}},
     session: "$compute:sw.graffiti.session({self}.connection)",
@@ -4382,6 +4595,43 @@ fluid.def("sw.profilePage", {
     // The Edit button is offered to the owner once their profile is known, as the original offers it
     // A signed-in visitor who is not the page's owner may adopt it - make a copy of it their own - see
     // sw.profilePage.adopt. Free, so that it is false whilst the session is unknown, rather than unavailable
+    // The page's text, rebuilt as it is edited, sent to social.wiki's Edit lens, should it be previewed there, as the
+    // event sw-infusion-live-source {html} - which a lens offering live editing takes as its draft, so that it is kept
+    // on refreshing the preview, and published by the lens's Publish. Anywhere else the event goes unheard
+    sendLiveSource: {
+        $effect: {
+            func: "sw.profilePage.sendLiveSource",
+            args: ["{self}.materials", "{self}.sfcEdits", "{self}.pageRevision", "{self}.editing"],
+            debounce: 800
+        }
+    },
+    // The layers of a widget dropped or pasted into the page, e.g. from a tldraw arena or another page, announced by the
+    // block editor as "fluid-block-edit-files", are added to the page as SFCs of its own, so that the page holds them
+    // once published, as it holds those the assistant defines
+    droppedLayers: {
+        $bindable: {
+            bind: "sw.profilePage.bindDroppedLayers({self})",
+            unbind: "sw.profilePage.unbindDroppedLayers({boundValue})",
+            onceOnly: true
+        }
+    },
+    // Undo and redo, through Infusion's history of the page - fluid.history.live, recording each write to the live
+    // state of its components, e.g. its layout, a widget's own state or the profile, and fluid.history.definitions,
+    // recording each redefinition of a layer, e.g. an SFC edited - by Ctrl-Z and Ctrl-Y (Cmd on macOS), and with Shift
+    // for layers, as in Infusion's tldraw arena, and from the editing toolbar
+    historyKeys: {
+        $bindable: {
+            bind: "sw.profilePage.bindHistoryKeys({self})",
+            unbind: "sw.profilePage.unbindHistoryKeys({boundValue})",
+            onceOnly: true
+        }
+    },
+    canUndo: {$compute: {func: "sw.profilePage.canStep", args: ["live", "back"]}},
+    canRedo: {$compute: {func: "sw.profilePage.canStep", args: ["live", "forward"]}},
+    cannotUndo: "$compute:sw.profilePage.not({self}.canUndo)",
+    cannotRedo: "$compute:sw.profilePage.not({self}.canRedo)",
+    undo: {$method: {func: "sw.profilePage.stepHistory", args: ["live", "back"]}},
+    redo: {$method: {func: "sw.profilePage.stepHistory", args: ["live", "forward"]}},
     // The profile, as edited, committed - see sw.graffiti.requestCommit
     commitProfile: "$method:sw.profilePage.commitProfile({self})",
     finishEdit: "$method:sw.profilePage.finishEdit({self})",
@@ -4553,8 +4803,19 @@ fluid.def("sw.profilePage", {
             $for: {source: "{profilePage}.palette", valueAs: "entry"}
         }
     },
-    // The page as now edited, rebuilt from its materials, and handed to the Edit lens to be published
-    publish: "$method:sw.profilePage.publish({self}.siteAddress)",
+    // The page as now edited, rebuilt from its materials, handed to the Edit lens previewing it, whose own Publish
+    // dialog is opened, to publish the site edited
+    publish: "$method:sw.profilePage.publish({self}.materials)",
+    // Whether the page is edited live where nothing holds its text, e.g. in social.wiki's View lens, so that its edits,
+    // other than those to the profile, which are written to Graffiti, cannot be kept
+    editsUnheld: "$compute:sw.profilePage.editsUnheld({self}.editing)",
+    // Whether the lens previewing the page holds edits of it not yet published - told the page by the lens
+    unpublished: {
+        $compute: {
+            func: "sw.profilePage.showUnpublished",
+            args: ["{self}.isOwner", "{self}.editing"]
+        }
+    },
     // The site this page is published as, by the convention every copy of MyPage keeps
     siteName: "mypage",
     siteAddress: "$compute:sw.profilePage.siteAddress({self}.siteName, {self}.handle)",
@@ -4688,6 +4949,57 @@ sw.profilePage.readOwner = function () {
     return togo;
 };
 
+// The account named by the page's address, window.address - a handle, e.g. alice.graffiti.actor, or alice for
+// alice.graffiti.actor, or a DID - as resolved: {address, actor}, actor null whilst it is resolved or if it cannot be
+sw.profilePage.addressOwner = fluid.cell({address: null, actor: null}, {name: "Owner named by the page's address"});
+
+sw.profilePage.resolveAddressOwner = () => {
+    const address = typeof(window.address) === "string" ? window.address.trim() : "";
+    if (address && address !== sw.profilePage.addressOwner.get().address) {
+        sw.profilePage.addressOwner.set({address, actor: null});
+        const resolved = address.startsWith("did:") ? Promise.resolve(address) :
+            new window.Graffiti().handleToActor(address.includes(".") ? address : address + ".graffiti.actor");
+        resolved.then(actor => {
+            if (sw.profilePage.addressOwner.get().address === address) {
+                sw.profilePage.addressOwner.set({address, actor});
+            }
+        }, error => fluid.log("Could not resolve the page's address " + address + " to an account: ", error));
+    } else if (!address && sw.profilePage.addressOwner.get().address) {
+        sw.profilePage.addressOwner.set({address: null, actor: null});
+    }
+};
+sw.profilePage.resolveAddressOwner();
+window.addEventListener("addresschange", sw.profilePage.resolveAddressOwner);
+
+/**
+ * Choose the page's owner - the account named by its address, if any, or else the one written in it, or else, for a
+ * page naming no one, e.g. the shared site MyPage addressed for no one, the signed-in visitor, whose own page it is
+ * @param {String|null} writtenOwner - The owner written in the page
+ * @param {String|null} sessionActor - The signed-in visitor, if any
+ * @return {String|null} The owner's DID, or null whilst the address is resolved, or should there be none
+ */
+sw.profilePage.chooseOwner = (writtenOwner, sessionActor) => {
+    const named = sw.profilePage.addressOwner.get();
+    return named.address ? named.actor : writtenOwner || sessionActor || null;
+};
+
+/**
+ * The handle of an account, should there be one
+ * @param {Object} connection - The connection to Graffiti
+ * @param {String|null} actor - The account's DID, if any
+ * @return {Promise<String>|String} Its handle, or "" for none
+ */
+sw.profilePage.handleOf = (connection, actor) => actor ? sw.graffiti.handle(connection, actor) : "";
+
+/**
+ * Whether to offer the signed-in visitor a link to their own page - whilst they view another's
+ * @param {String|null} sessionActor - The signed-in visitor, if any
+ * @param {String|null} owner - The page's owner
+ * @param {String} myHandle - The visitor's handle, once known
+ * @return {Boolean} `true` if it is to be offered
+ */
+sw.profilePage.showMyPage = (sessionActor, owner, myHandle) => !!(sessionActor && owner && sessionActor !== owner && myHandle);
+
 sw.profilePage.channelsOf = actor => actor ? [actor] : [];
 
 sw.profilePage.mixtapeChannels = owner => ["mixtapes:" + owner];
@@ -4798,6 +5110,133 @@ sw.profilePage.trustDisabled = (session, result) => fluid.isUnavailable(session)
     !!session && fluid.isUnavailable(result);
 
 sw.profilePage.isOwner = (actor, owner) => !!actor && actor === owner;
+
+sw.profilePage.not = value => !value;
+
+/**
+ * Add layers to the page, each as an SFC of its own, so that the page published holds them - a layer written in
+ * JavaScript is wrapped as the script of an SFC
+ * @param {Object[]} files - The layers, as by fluid.blockEditor.layerFiles - `{layer, kind, text}` each
+ */
+sw.profilePage.addLayerFiles = function (files) {
+    files.forEach(file => window.swPage.addSFC(file.layer, file.kind === "sfc" ? file.text :
+        "<script>\n\"use strict\";\n" + file.text.replace(/<\/script/gi, "<\\/script") + "\n</" + "script>"));
+};
+
+/**
+ * Add to the page the layers of a widget dropped or pasted into it, as SFCs of its own. One the page holds inline is
+ * rewritten should the widget bring it otherwise; one it imports, e.g. one of its own widgets, is left to its import
+ * unless the widget brings it otherwise; any other, new to the page, is added
+ * @param {Object} page - The profile page
+ * @param {Object[]} files - The layers, as by fluid.blockEditor.layerFiles - `{layer, kind, text, pageDiffers}` each
+ * @return {String[]} The names of the layers added or rewritten
+ */
+sw.profilePage.addDroppedLayers = (page, files) => {
+    const added = files.filter(file => {
+        const inline = !!window.swPage.sfcElement(file.layer);
+        // A layer the page imports is acquired from a URL - registering a layer, as the dropped widget's are, also
+        // enters it in the import map, but with none
+        const imported = !!fluid.importMap[file.layer]?.url;
+        return inline ? file.pageDiffers : !imported || file.pageDiffers;
+    });
+    sw.profilePage.addLayerFiles(added);
+    if (added.length > 0) {
+        sw.profilePage.refreshPageSource(page);
+    }
+    return added.map(file => file.layer);
+};
+
+sw.profilePage.bindDroppedLayers = page => {
+    const listener = event => {
+        let detail = null;
+        try {
+            detail = typeof(event.detail) === "string" ? JSON.parse(event.detail) : event.detail;
+        } catch (error) {
+            fluid.log("Ignoring an unreadable announcement of a widget's layers: ", error);
+        }
+        if (detail && Array.isArray(detail.files)) {
+            sw.profilePage.addDroppedLayers(page, detail.files);
+        }
+    };
+    document.addEventListener("fluid-block-edit-files", listener);
+    return listener;
+};
+
+sw.profilePage.unbindDroppedLayers = listener => {
+    document.removeEventListener("fluid-block-edit-files", listener);
+};
+
+/**
+ * Send the page's text, as it now rebuilds, to the lens previewing it, should it differ from what was last sent
+ * @param {Object} materials - The page's materials, whose changes this follows
+ */
+sw.profilePage.sendLiveSource = materials => {
+    if (fluid.unwrapProxy(materials)?.loaded && typeof(window.emit) === "function") {
+        window.swPage.writeMaterials(fluid.unwrapProxy(materials));
+        const text = window.swPage.rebuild();
+        // The text as loaded is sent too, which the lens, holding it already, ignores - a page's first run here may
+        // follow an edit, which is not to be taken for the text as loaded
+        if (text !== window.swPage.lastSent) {
+            window.swPage.lastSent = text;
+            window.emit("sw-infusion-live-source", {html: text});
+        }
+    }
+};
+
+/**
+ * Whether one of Infusion's histories may be stepped through - read from its cells, so that a computation of it is
+ * reevaluated as the history changes
+ * @param {String} stack - "live" or "definitions"
+ * @param {String} direction - "back" or "forward"
+ * @return {Boolean} `true` if it may
+ */
+sw.profilePage.canStep = (stack, direction) => fluid.history[stack][direction === "back" ? "canBack" : "canForward"].get();
+
+/**
+ * Step back or forward through one of Infusion's histories
+ * @param {String} stack - "live" or "definitions"
+ * @param {String} direction - "back" or "forward"
+ * @return {Boolean} `true` if a record was stepped through
+ */
+sw.profilePage.stepHistory = (stack, direction) => direction === "back" ? fluid.history.stepBack(fluid.history[stack]) :
+    fluid.history.stepForward(fluid.history[stack]);
+
+// The history commands bound to keys - by the key, with Shift or without, and the modifier of the platform
+sw.profilePage.historyCommands = [
+    {key: "z", shift: false, stack: "live", direction: "back"},
+    {key: "y", shift: false, stack: "live", direction: "forward"},
+    {key: "z", shift: true, stack: "definitions", direction: "back"},
+    {key: "y", shift: true, stack: "definitions", direction: "forward"}
+];
+
+/**
+ * Bind the keys of the history commands whilst the page is edited - a key typed whilst editing text, e.g. in a field,
+ * in a block edited in place or in the source view, is left to what is edited, which has its own undo
+ * @param {Object} page - The profile page
+ * @return {Function} The listener bound
+ */
+sw.profilePage.bindHistoryKeys = page => {
+    // Each write is a step of its own - writes are not coalesced into bursts, since a deletion and a paste made in quick
+    // succession are distinct acts, and typing in place is undone by what is typed into whilst it holds the focus
+    const isApple = /mac|iphone|ipad/i.test(navigator.userAgentData?.platform || navigator.platform || "");
+    const listener = event => {
+        const modified = isApple ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+        const key = typeof(event.key) === "string" ? event.key.toLowerCase() : null;
+        const command = key && modified && !event.altKey ?
+            sw.profilePage.historyCommands.find(one => one.key === key && one.shift === event.shiftKey) : null;
+        if (command && fluid.peekMember(page, "editing") === true && !fluid.blockEditor.isTypingInto(document.activeElement)) {
+            event.preventDefault();
+            event.stopPropagation();
+            sw.profilePage.stepHistory(command.stack, command.direction);
+        }
+    };
+    window.addEventListener("keydown", listener, true);
+    return listener;
+};
+
+sw.profilePage.unbindHistoryKeys = listener => {
+    window.removeEventListener("keydown", listener, true);
+};
 
 sw.profilePage.commitProfile = page => {
     sw.graffiti.requestCommit(page, fluid.peekMember(page, "graffitiSpec"), "profile");
@@ -4944,6 +5383,9 @@ sw.profilePage.writeProfile = (self, current, changes) => {
 
 sw.profilePage.startEdit = (self, profile) => {
     self.editing = true;
+    if (!sw.profilePage.lensIsLive) {
+        sw.profilePage.helloLens();
+    }
     if (!profile) {
         sw.profilePage.writeProfile(self, profile, {});
     }
@@ -5270,14 +5712,25 @@ sw.profilePage.widgets = [
     {layer: "sw.widget.mixtapes", label: "Mixtapes"},
     {layer: "sw.widget.guestbook", label: "Guestbook"},
     {layer: "sw.widget.name", label: "Name"},
-    // A card of the owner's own - a title, and free markdown, e.g. a status, or what is playing
-    {layer: "sw.widget.card", label: "Card", potentia: {content: {title: "A card", body: "Write here"}}}
+    // A card of the owner's own - a title, and free markdown, e.g. a status, or what is playing. Its content is live from
+    // the first, as a card once edited is, so that the first edit typed into a fresh card does not make its content live
+    // - which would remerge the card, rendering it afresh under the caret - see fluid.pathToLive
+    {layer: "sw.widget.card", label: "Card", potentia: {content: {title: "A card", body: "Write here"}},
+        live: {content: {title: "A card", body: "Write here"}}}
 ];
 
-sw.profilePage.widgetPTF = (layer, potentia) => fluid.ptf.encode([{kind: "potentia", contentType: fluid.layerMimeTypes.json,
-    filename: fluid.ptf.segsToFilename([]), body: JSON.stringify({$layers: [layer], ...potentia}, null, 4)}]);
+/**
+ * A widget of the palette as a canned PTF document - its potentia, and the values written into its live layer, if any
+ * @param {String} layer - The widget's layer
+ * @param {Object} [potentia] - Its potentia
+ * @param {Object} [live] - The values written into its live layer as it is made
+ * @return {String} The PTF document
+ */
+sw.profilePage.widgetPTF = (layer, potentia, live) => fluid.ptf.encode([{kind: "potentia", contentType: fluid.layerMimeTypes.json,
+    filename: fluid.ptf.segsToFilename([]), body: JSON.stringify({$layers: [layer], ...potentia}, null, 4)},
+...(live ? [{kind: "live", contentType: fluid.layerMimeTypes.json, filename: fluid.ptf.segsToFilename([]), body: JSON.stringify(live, null, 4)}] : [])]);
 
-sw.profilePage.palette = () => sw.profilePage.widgets.map(widget => ({...widget, ptf: sw.profilePage.widgetPTF(widget.layer, widget.potentia)}));
+sw.profilePage.palette = () => sw.profilePage.widgets.map(widget => ({...widget, ptf: sw.profilePage.widgetPTF(widget.layer, widget.potentia, widget.live)}));
 
 sw.profilePage.dragWidget = (entry, event) => {
     event.dataTransfer.setData(fluid.blockEditor.ptfDragType, entry.ptf);
@@ -5292,16 +5745,81 @@ sw.profilePage.siteAddress = (siteName, handle) => {
     return route.composeAddress(siteName, route.composeQuery(undefined, route.composeAddress(handle, "")));
 };
 
-// Hand the page as now edited to social.wiki's Edit lens, as its draft, to be published as any edit is, and to
-// return to the page once published - see ../social-wiki-template-embedding.md §4. The text is also
-// held as window.swPage.published
-sw.profilePage.publish = siteAddress => {
+// Whether the Edit lens previewing the page holds edits of it not yet published, as it tells the page by the event
+// sw-infusion-live-state {unpublished} - in reply to sw-infusion-live-hello, sent as the page loads, and whenever it
+// changes. A lens which does not offer live editing, or none, says nothing, and the page shows nothing
+sw.profilePage.liveState = fluid.cell(false, {name: "Edit lens's unpublished state"});
+sw.profilePage.lensIsLive = false;
+sw.profilePage.lensLive = fluid.cell(false, {name: "Edit lens answering the page"});
+window.addEventListener("sw-infusion-live-state", event => {
+    sw.profilePage.lensIsLive = true;
+    sw.profilePage.lensLive.set(true);
+    sw.profilePage.liveState.set(!!event.detail?.unpublished);
+});
+/**
+ * Announce the page to the Edit lens previewing it, should there be one, by sw-infusion-live-hello - as the page loads,
+ * and again as it is edited live, in case the first went unheard. The lens answers by sw-infusion-live-state
+ */
+sw.profilePage.helloLens = () => {
+    if (typeof(window.emit) === "function") {
+        window.emit("sw-infusion-live-hello", {});
+    }
+};
+sw.profilePage.helloLens();
+
+/**
+ * Report, for diagnosis, what governs the note that the page has unpublished edits - run `sw.profilePage.diagnose()`
+ * in the console of the page's own frame
+ * @return {Object} What the page knows of its lens and its owner
+ */
+sw.profilePage.diagnose = () => {
+    const found = fluid.queryILSelector(fluid.globalInstantiator.rootComponent, "sw.profilePage");
+    const page = Array.isArray(found) ? found[0] : found;
+    const member = name => page ? fluid.unwrapProxy(fluid.peekMember(page, name)) : "no page";
+    return {
+        version: fluid.version,
+        guard: window.guard?.id,
+        emit: typeof(window.emit),
+        lensIsLive: sw.profilePage.lensIsLive,
+        lensSaysUnpublished: sw.profilePage.liveState.get(),
+        editsUnheld: member("editsUnheld"),
+        lastSentLength: window.swPage?.lastSent?.length,
+        owner: member("owner"),
+        sessionActor: member("sessionActor"),
+        isOwner: member("isOwner"),
+        editing: member("editing"),
+        unpublished: member("unpublished"),
+        barShown: !!document.querySelector(".unpublished-toolbar")
+    };
+};
+
+/**
+ * Whether the page is edited live with no Edit lens behind it to hold its text
+ * @param {Boolean} editing - Whether the page is edited live
+ * @return {Boolean} `true` if it is
+ */
+sw.profilePage.editsUnheld = editing => editing === true && !sw.profilePage.lensLive.get();
+
+/**
+ * Whether to show that the page has edits not yet published - to its owner, or whilst it is edited
+ * @param {Boolean} isOwner - Whether the signed-in user owns the page
+ * @param {Boolean} editing - Whether the page is edited live
+ * @return {Boolean} `true` if the lens holds unpublished edits and they are to be shown
+ */
+sw.profilePage.showUnpublished = (isOwner, editing) => sw.profilePage.liveState.get() && (isOwner === true || editing === true);
+
+// Hand the page as now edited to the Edit lens previewing it, as its draft, at once rather than after the pause of
+// sendLiveSource, and open the lens's own Publish dialog, for the site it edits. The text is also held as
+// window.swPage.published
+sw.profilePage.publish = materials => {
+    window.swPage.writeMaterials(fluid.unwrapProxy(materials));
     const text = window.swPage.rebuild();
     window.swPage.published = text;
-    const route = window.route;
-    const viewAddress = route.composeAddress("v", route.composeQuery(undefined, siteAddress));
-    const params = new URLSearchParams({draft: text, redirect_route: "#/" + viewAddress});
-    window.navigate("#/" + route.composeAddress("e", route.composeQuery(params, siteAddress)));
+    window.swPage.lastSent = text;
+    if (typeof(window.emit) === "function") {
+        window.emit("sw-infusion-live-source", {html: text});
+        window.emit("sw-infusion-live-publish", {});
+    }
 };
 
 // THE WIDGETS - each placed in the layout as an island, rendering what the page holds
@@ -5312,18 +5830,36 @@ sw.profilePage.publish = siteAddress => {
         <div @if="canEdit" class="page-toolbar">
             <button type="button" class="edit-page" @onclick="{self}.startEdit()">Edit live</button>
         </div>
+        <div @if="editsUnheld" class="page-toolbar unpublished-toolbar unheld-toolbar">
+            <span class="unpublished-note">Edits to this page's layout and text aren't kept here - open it in
+                social.wiki's Edit to keep them. Your profile's edits are saved as you make them.</span>
+        </div>
+        <div @if="unpublished" class="page-toolbar unpublished-toolbar">
+            <span class="unpublished-note">This page has edits not yet published - only you see them, in this editor.</span>
+            <button type="button" class="publish-page" @onclick="{self}.publish()"
+                title="Publish the page as edited, as a new version of the site you are editing">Publish…</button>
+        </div>
+        <div @if="showMyPage" class="page-toolbar my-page-toolbar">
+            <span class="my-page-note">This is another's page.</span>
+            <a class="my-page-link" href="@{myPageHref}">Go to your page ›</a>
+        </div>
         <div @if="canAdopt" class="page-toolbar adopt-toolbar">
             <span class="adopt-note">Like this page? Make a copy of it your own, showing your profile.</span>
             <button type="button" class="adopt-page" @onclick="{self}.adopt()"
                 title="Copy this page, with you as its owner, into social.wiki's editor, to publish under a name of your own">Adopt this page</button>
         </div>
         <div @if="editing" class="page-toolbar editing-toolbar">
-            <span class="palette-label">Drag a widget into a column:</span>
-            <span class="palette" @id="paletteEntries"></span>
+            <div class="palette-row"><span class="palette-label">Drag a widget into a column:</span>
+                <span class="palette" @id="paletteEntries"></span></div>
+            <div class="toolbar-actions">
+            <button type="button" class="history-undo" disabled="@{cannotUndo}" @onclick="{self}.undo()"
+                title="Undo (Ctrl-Z) - with Shift, undo a change to the page's code">↶ Undo</button>
+            <button type="button" class="history-redo" disabled="@{cannotRedo}" @onclick="{self}.redo()"
+                title="Redo (Ctrl-Y) - with Shift, redo a change to the page's code">↷ Redo</button>
             <button type="button" class="done-profile" @onclick="{self}.finishEdit()">Done editing live</button>
-            <button type="button" class="publish-page" @onclick="{self}.publish()">Publish…</button>
             <button type="button" class="edit-source" aria-expanded="@{panelOpen}" @onclick="{self}.togglePanel()"
                 title="Edit the page as source, beside it">Edit source ›</button>
+            </div>
         </div>
         <header class="masthead" @id="header"></header>
         <div class="sw-columns" @onpointerup="{self}.splitReleased({0})" @onkeyup="{self}.splitReleased({0})">
@@ -5464,9 +6000,13 @@ sw.profilePage.publish = siteAddress => {
     .sw-right { flex: 1 1 0; min-width: 0; display: grid; align-content: start; }
     /* The bar between the columns, whose view takes the place of the element it is rendered into */
     .sw-columns > .fl-resize-bar { align-self: stretch; }
+    .page-toolbar.unpublished-toolbar { background: #fff6d6; }
     .page-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .6rem 1rem; border-bottom: 2px solid var(--sw-border); background: #f4f7ff; }
     .editing-toolbar { border: 2px dashed var(--sw-accent); border-width: 0 0 2px; }
     .palette { display: flex; flex-wrap: wrap; gap: .4rem; }
+    /* The palette has a row of its own, and the toolbar's commands one beneath it, however wide the page */
+    .palette-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; flex: 1 0 100%; }
+    .toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; flex: 1 0 100%; }
     .palette-entry { padding: .2rem .5rem; border: 1px solid var(--sw-border); background: var(--sw-soft); cursor: grab; }
     .edit-source { margin-left: auto; }
     .adopt-note { color: #586287; font-size: .9rem; }
@@ -5572,6 +6112,9 @@ fluid.def("sw.widget.about", {
 fluid.def("sw.widget.card", {
     $layers: "fluid.component",
     content: {title: "", body: ""},
+    // The body a fresh card is given from the palette - see sw.profilePage's palette. Clicked into, it is selected
+    // whole, so that what is first typed takes its place
+    placeholder: "Write here",
     bodyHtml: "$compute:sw.profilePage.renderLayout({self}.content.body)",
     setBody: "$method:sw.widget.card.setBody({self}, {0})",
     body: {
@@ -5592,6 +6135,12 @@ fluid.def("sw.widget.card", {
                 $bindable: {
                     bind: "sw.profilePage.hostBlockEdits({self}.view.renderedContainer, {card}.setBody, {profilePage}.dropIntoBlocks)",
                     unbind: "sw.profilePage.unhostBlockEdits({boundValue})"
+                }
+            },
+            selectPlaceholder: {
+                $bindable: {
+                    bind: "sw.widget.card.bindPlaceholder({self}.view.renderedContainer, {card}.placeholder)",
+                    unbind: "sw.widget.card.unbindPlaceholder({boundValue})"
                 }
             },
             view: {
@@ -5619,6 +6168,37 @@ sw.widget.card.setBody = (card, text) => {
         card.content.body = text;
         fluid.cell.stabilize();
     }
+};
+
+/**
+ * Select the whole of a block of a card's body which holds nothing but its placeholder, as it is focused - so that what
+ * is first typed replaces it, rather than being added to it. Selected once the browser has placed the caret, as the
+ * press which focused it ends
+ * @param {Element} container - The body's container
+ * @param {String} placeholder - The placeholder's text
+ * @return {Object} What is bound, `{container, listener}`
+ */
+sw.widget.card.bindPlaceholder = (container, placeholder) => {
+    const listener = event => {
+        const editable = event.target.nodeType === 1 ? event.target.closest("[data-fluid-block=\"editable\"]") : null;
+        if (editable && container.contains(editable) && editable.textContent.trim() === placeholder) {
+            setTimeout(() => {
+                if (document.activeElement === editable && editable.textContent.trim() === placeholder) {
+                    const range = document.createRange();
+                    range.selectNodeContents(editable);
+                    const selection = document.getSelection();
+                    selection.removeAllRanges();
+                    selection.addRange(range);
+                }
+            }, 0);
+        }
+    };
+    container.addEventListener("focusin", listener);
+    return {container, listener};
+};
+
+sw.widget.card.unbindPlaceholder = ({container, listener}) => {
+    container.removeEventListener("focusin", listener);
 };
 </script>
 </template></fluid-sfc>

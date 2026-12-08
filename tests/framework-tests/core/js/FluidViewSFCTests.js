@@ -511,8 +511,9 @@ QUnit.test("An SFC held inline in a <fluid-sfc> renders", async function (assert
 
 QUnit.test("A document is not booted where fluidSuppressBoot is set", async function (assert) {
     // Only a real browser loads and runs a frame's page. The page sets fluidSuppressBoot before Infusion loads, as a
-    // social.wiki document opened directly does, whose copy alone is to be booted - Infusion is loaded, but the page's
-    // inline SFC is not acquired, its script not injected, and its element not rendered
+    // social.wiki document opened directly does, whose copy alone is to be booted - FluidBoot.js writes nothing into it,
+    // so that the copy made of it carries nothing booting wrote, and the page's inline SFC is not acquired, its script
+    // not injected, and its element not rendered
     if (typeof(window.getComputedStyle) === "function") {
         const frame = document.createElement("iframe");
         const loaded = new Promise(resolve => frame.onload = resolve);
@@ -523,9 +524,9 @@ QUnit.test("A document is not booted where fluidSuppressBoot is set", async func
         await new Promise(resolve => setTimeout(resolve, 200));
         const frameWindow = frame.contentWindow;
         const frameDocument = frame.contentDocument;
-        assert.equal(typeof(frameWindow.fluid?.bootDocument), "function", "Infusion is loaded");
+        assert.equal(frameWindow.fluid, undefined, "Infusion's files are not loaded into it");
+        assert.equal(frameDocument.querySelectorAll("[data-fluid-boot-written]").length, 0, "Nothing is written into it by FluidBoot.js");
         assert.notOk(frameDocument.querySelector(".suppressed-rendered"), "The page's element is not rendered");
-        assert.notOk(frameWindow.fluid.sfcStore["fluid.tests.suppressedCounter"], "The page's inline SFC is not acquired");
         const injected = [...frameDocument.querySelectorAll("script")].filter(script => script.text.includes("fluid.tests.suppressedCounter")
             && !script.closest("fluid-sfc"));
         assert.equal(injected.length, 0, "No script of the SFC is injected");

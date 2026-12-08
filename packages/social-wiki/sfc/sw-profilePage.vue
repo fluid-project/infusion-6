@@ -928,6 +928,9 @@ sw.profilePage.writeProfile = (self, current, changes) => {
 
 sw.profilePage.startEdit = (self, profile) => {
     self.editing = true;
+    if (!sw.profilePage.lensIsLive) {
+        sw.profilePage.helloLens();
+    }
     if (!profile) {
         sw.profilePage.writeProfile(self, profile, {});
     }
@@ -1254,14 +1257,25 @@ sw.profilePage.widgets = [
     {layer: "sw.widget.mixtapes", label: "Mixtapes"},
     {layer: "sw.widget.guestbook", label: "Guestbook"},
     {layer: "sw.widget.name", label: "Name"},
-    // A card of the owner's own - a title, and free markdown, e.g. a status, or what is playing
-    {layer: "sw.widget.card", label: "Card", potentia: {content: {title: "A card", body: "Write here"}}}
+    // A card of the owner's own - a title, and free markdown, e.g. a status, or what is playing. Its content is live from
+    // the first, as a card once edited is, so that the first edit typed into a fresh card does not make its content live
+    // - which would remerge the card, rendering it afresh under the caret - see fluid.pathToLive
+    {layer: "sw.widget.card", label: "Card", potentia: {content: {title: "A card", body: "Write here"}},
+        live: {content: {title: "A card", body: "Write here"}}}
 ];
 
-sw.profilePage.widgetPTF = (layer, potentia) => fluid.ptf.encode([{kind: "potentia", contentType: fluid.layerMimeTypes.json,
-    filename: fluid.ptf.segsToFilename([]), body: JSON.stringify({$layers: [layer], ...potentia}, null, 4)}]);
+/**
+ * A widget of the palette as a canned PTF document - its potentia, and the values written into its live layer, if any
+ * @param {String} layer - The widget's layer
+ * @param {Object} [potentia] - Its potentia
+ * @param {Object} [live] - The values written into its live layer as it is made
+ * @return {String} The PTF document
+ */
+sw.profilePage.widgetPTF = (layer, potentia, live) => fluid.ptf.encode([{kind: "potentia", contentType: fluid.layerMimeTypes.json,
+    filename: fluid.ptf.segsToFilename([]), body: JSON.stringify({$layers: [layer], ...potentia}, null, 4)},
+...(live ? [{kind: "live", contentType: fluid.layerMimeTypes.json, filename: fluid.ptf.segsToFilename([]), body: JSON.stringify(live, null, 4)}] : [])]);
 
-sw.profilePage.palette = () => sw.profilePage.widgets.map(widget => ({...widget, ptf: sw.profilePage.widgetPTF(widget.layer, widget.potentia)}));
+sw.profilePage.palette = () => sw.profilePage.widgets.map(widget => ({...widget, ptf: sw.profilePage.widgetPTF(widget.layer, widget.potentia, widget.live)}));
 
 sw.profilePage.dragWidget = (entry, event) => {
     event.dataTransfer.setData(fluid.blockEditor.ptfDragType, entry.ptf);
@@ -1287,9 +1301,16 @@ window.addEventListener("sw-infusion-live-state", event => {
     sw.profilePage.lensLive.set(true);
     sw.profilePage.liveState.set(!!event.detail?.unpublished);
 });
-if (typeof(window.emit) === "function") {
-    window.emit("sw-infusion-live-hello", {});
-}
+/**
+ * Announce the page to the Edit lens previewing it, should there be one, by sw-infusion-live-hello - as the page loads,
+ * and again as it is edited live, in case the first went unheard. The lens answers by sw-infusion-live-state
+ */
+sw.profilePage.helloLens = () => {
+    if (typeof(window.emit) === "function") {
+        window.emit("sw-infusion-live-hello", {});
+    }
+};
+sw.profilePage.helloLens();
 
 /**
  * Report, for diagnosis, what governs the note that the page has unpublished edits - run `sw.profilePage.diagnose()`

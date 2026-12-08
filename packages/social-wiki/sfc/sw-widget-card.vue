@@ -8,6 +8,9 @@
 fluid.def("sw.widget.card", {
     $layers: "fluid.component",
     content: {title: "", body: ""},
+    // The body a fresh card is given from the palette - see sw.profilePage's palette. Clicked into, it is selected
+    // whole, so that what is first typed takes its place
+    placeholder: "Write here",
     bodyHtml: "$compute:sw.profilePage.renderLayout({self}.content.body)",
     setBody: "$method:sw.widget.card.setBody({self}, {0})",
     body: {
@@ -28,6 +31,12 @@ fluid.def("sw.widget.card", {
                 $bindable: {
                     bind: "sw.profilePage.hostBlockEdits({self}.view.renderedContainer, {card}.setBody, {profilePage}.dropIntoBlocks)",
                     unbind: "sw.profilePage.unhostBlockEdits({boundValue})"
+                }
+            },
+            selectPlaceholder: {
+                $bindable: {
+                    bind: "sw.widget.card.bindPlaceholder({self}.view.renderedContainer, {card}.placeholder)",
+                    unbind: "sw.widget.card.unbindPlaceholder({boundValue})"
                 }
             },
             view: {
@@ -55,5 +64,36 @@ sw.widget.card.setBody = (card, text) => {
         card.content.body = text;
         fluid.cell.stabilize();
     }
+};
+
+/**
+ * Select the whole of a block of a card's body which holds nothing but its placeholder, as it is focused - so that what
+ * is first typed replaces it, rather than being added to it. Selected once the browser has placed the caret, as the
+ * press which focused it ends
+ * @param {Element} container - The body's container
+ * @param {String} placeholder - The placeholder's text
+ * @return {Object} What is bound, `{container, listener}`
+ */
+sw.widget.card.bindPlaceholder = (container, placeholder) => {
+    const listener = event => {
+        const editable = event.target.nodeType === 1 ? event.target.closest("[data-fluid-block=\"editable\"]") : null;
+        if (editable && container.contains(editable) && editable.textContent.trim() === placeholder) {
+            setTimeout(() => {
+                if (document.activeElement === editable && editable.textContent.trim() === placeholder) {
+                    const range = document.createRange();
+                    range.selectNodeContents(editable);
+                    const selection = document.getSelection();
+                    selection.removeAllRanges();
+                    selection.addRange(range);
+                }
+            }, 0);
+        }
+    };
+    container.addEventListener("focusin", listener);
+    return {container, listener};
+};
+
+sw.widget.card.unbindPlaceholder = ({container, listener}) => {
+    container.removeEventListener("focusin", listener);
 };
 </script>

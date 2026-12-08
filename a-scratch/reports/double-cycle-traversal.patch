@@ -1,0 +1,101 @@
+diff --git a/src/framework/core/js/FluidSignals.js b/src/framework/core/js/FluidSignals.js
+index bd79247..ee52301 100644
+--- a/src/framework/core/js/FluidSignals.js
++++ b/src/framework/core/js/FluidSignals.js
+@@ -612,6 +612,16 @@ const $fluidSignalsScope = function (fluid) {
+         let fit = null;
+         if (sourceFits.length === 0) {
+             fit = fluid.cell.startFit();
++            // A source with no fit of its own, e.g. one just written by `set`, joins the fit started from it, so that
++            // further updates propagating from the same change - e.g. along its other relations - are enlisted in the same
++            // fit, rather than each starting another - see fluid.cell.shouldMarkObserver
++            if (inSources) {
++                for (let i = 0; i < inSources.length; ++i) {
++                    if (inSources[i]._fit === null || !inSources[i]._fit.isActive) {
++                        inSources[i]._fit = fit;
++                    }
++                }
++            }
+         } else {
+             fit = sourceFits[0];
+             if (!fit.staticFit) {
+@@ -1057,6 +1067,27 @@ const $fluidSignalsScope = function (fluid) {
+         return {toPending, fromPending, earlyCutoff, equalValues};
+     };
+ 
++    /**
++     * Determine whether a change to a cell should mark one of its observers stale. Within a fit, a connected region of
++     * updating graph such as that propagating a write across bidirectional relations, the fit may reach a cell along
++     * several paths, e.g. each way around a cycle. An observer which is not an effect, and which has already been
++     * brought up to date within the fit from other sources, is not marked again: the first path to reach it - the
++     * least advanced - determines its value, so that each cell is computed at most once in a fit. An observer which
++     * consumed the changed cell itself saw an earlier value of it, e.g. one pending, and is marked as usual. Outside a
++     * fit, in a graph without reverse arcs, a cell is only computed once all its sources are up to date, and so is never
++     * reached again by the same change
++     * @param {Cell} cell - The cell whose value has changed
++     * @param {Cell} observer - One of its observers
++     * @return {Boolean} `true` if the observer should be marked stale
++     */
++    fluid.cell.shouldMarkObserver = function (cell, observer) {
++        const fit = cell._fit;
++        const settledInFit = !observer._isEffect && observer._state === CacheClean && fit !== null && fit.isActive &&
++            !fit.staticFit && observer._fit === fit && !!observer._consumedSources?.length &&
++            !observer._consumedSources.includes(cell);
++        return !settledInFit;
++    };
++
+     /**
+      * Commits a new value to the given reactive cell.
+      * @param {Cell} cell - The reactive cell to update.
+@@ -1082,7 +1113,7 @@ const $fluidSignalsScope = function (fluid) {
+                 const consumedSources = cell._consumedSources;
+                 // We've changed value, so mark our children as dirty so they'll reevaluate
+                 for (const observer of cell._observers.keys()) {
+-                    if (!consumedSources?.includes(observer)) {
++                    if (!consumedSources?.includes(observer) && fluid.cell.shouldMarkObserver(cell, observer)) {
+                         // Milo's implementation for some reason did this directly rather than recursively
+                         fluid.cell.markStale(observer, CacheDirty, [cell], cell, toPending, fromPending, earlyCutoff);
+                     }
+diff --git a/tests/framework-tests/core/js/FluidSignalsTests.js b/tests/framework-tests/core/js/FluidSignalsTests.js
+index e24b53e..1af735c 100644
+--- a/tests/framework-tests/core/js/FluidSignalsTests.js
++++ b/tests/framework-tests/core/js/FluidSignalsTests.js
+@@ -150,6 +150,38 @@ QUnit.test("Bidirectional tests - three nodes, circularly linked", assert => {
+     assert.nearEqual(kelvinCell.get(), 373.15, "Spread from Fahrenheit to Kelvin");
+ });
+ 
++QUnit.test("Bidirectional tests - each cell of a cycle is computed at most once per write", assert => {
++    // Three cells related pairwise in a consistent cycle. A write to C reaches B both directly, along C -> B, and
++    // around the cycle, along C -> A -> B. The first path to reach B determines its value: B is not computed a
++    // second time from A
++    const a = fluid.cell(1, {name: "A"}), b = fluid.cell(undefined, {name: "B"}), c = fluid.cell(undefined, {name: "C"});
++    const evaluations = [];
++    const relate = function (source, target, delta) {
++        target.computed(value => {
++            evaluations.push(source.name + "->" + target.name);
++            return value + delta;
++        }, [source]);
++    };
++    relate(a, b, 1);
++    relate(b, a, -1);
++    relate(b, c, 1);
++    relate(c, b, -1);
++    relate(c, a, -2);
++    relate(a, c, 2);
++    const seen = [];
++    const effects = [a, b, c].map(cell => fluid.cell.effect(value => seen.push(cell.name + "=" + value), [cell]));
++    fluid.cell.stabilize();
++    evaluations.length = 0;
++    seen.length = 0;
++
++    c.set(20);
++    fluid.cell.stabilize();
++
++    assert.deepEqual(evaluations.slice().sort(), ["C->A", "C->B"], "Each of A and B computed once, from C");
++    assert.deepEqual(seen.slice().sort(), ["A=18", "B=19", "C=20"], "Each effect notified once, with a consistent value");
++    effects.forEach(effect => effect.dispose());
++});
++
+ /**
+  * Construct a bidirectional pair whose reverse leg is a dynamic dependency, only discovered part way through the
+  * update which traverses its forward leg. B is computed from A and a further source X. A is computed from `seed`

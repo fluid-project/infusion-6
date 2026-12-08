@@ -263,8 +263,9 @@ mypage.runEditing = async function (browser, baseUrl, frame, errors) {
     smoke.check(!!text && /id="sw-right">[^<]*(<div[^<]*<\/div>\s*){3}<div fluid-layers="sw.widget.trust"/.test(text) && text.includes("flex-basis: " + split + ";"),
         "Publishing rebuilds the page as edited");
     const emitted = await frame.evaluate(() => window.swEmitted);
-    smoke.check(emitted.join() === "sw-infusion-live-source,sw-infusion-live-publish",
-        "It is handed to the lens, whose own Publish dialog it opens", emitted);
+    // Edit live, pressed whilst no lens has answered, first greets the lens again, in case its first greeting went unheard
+    smoke.check(emitted.join() === "sw-infusion-live-hello,sw-infusion-live-source,sw-infusion-live-publish",
+        "Edit live greets the lens again, should none have answered, and the page is handed to the lens, whose own Publish dialog it opens", emitted);
     await frame.evaluate(() => window.dispatchEvent(new CustomEvent("sw-infusion-live-state", {detail: {unpublished: false}})));
     const gone = await smoke.waitFor(async () => !(await frame.$(".unpublished-toolbar")), 3000);
     smoke.check(gone, "The note goes once the lens says its edits are published");
@@ -587,6 +588,73 @@ mypage.runDropPlacement = async function (frame) {
     }, 5000);
     smoke.check(dropped && dropped[1] === "sw.widget.message" && dropped[2] === before[1],
         "Dropped over its top edge, it lands before it", {before, after: dropped});
+};
+
+// The grip of a widget: clicked, it selects the widget; dragged within the page, it moves the widget rather than copying
+// it - within its column, and into the other
+mypage.runGripMove = async function (frame) {
+    const layoutNow = () => mypage.readLayout(frame);
+    const clicked = await frame.evaluate(() => {
+        const widget = document.querySelector(".sw-right [fluid-layers=\"sw.widget.mixtapes\"]");
+        widget.dispatchEvent(new PointerEvent("pointerover", {bubbles: true}));
+        document.querySelector(".fluid-block-grip").dispatchEvent(new MouseEvent("click", {bubbles: true, cancelable: true}));
+        return {selected: widget.hasAttribute("data-fluid-block-selected"),
+            count: document.querySelectorAll("[data-fluid-block-selected]").length};
+    });
+    smoke.check(clicked.selected && clicked.count === 1, "Clicking a widget's grip selects the widget", clicked);
+    // Drag a widget by its grip from one column, and drop it over the bottom edge of the last widget of a column
+    // - or over the middle of the widget at `onto`, should it be given
+    const gripDrag = (fromSelector, toColumn, onto) => frame.evaluate((fromSelector, toColumn, onto) => {
+        const topLevel = column => [...document.querySelectorAll(column + " [fluid-layers^=\"sw.widget.\"]")]
+            .filter(element => !element.parentElement.closest("[fluid-layers^=\"sw.widget.\"]"));
+        const widget = document.querySelector(fromSelector);
+        const id = widget.getAttribute("fluid-id");
+        widget.dispatchEvent(new PointerEvent("pointerover", {bubbles: true}));
+        const grip = document.querySelector(".fluid-block-grip");
+        const dataTransfer = new DataTransfer();
+        grip.dispatchEvent(new DragEvent("dragstart", {bubbles: true, cancelable: true, dataTransfer}));
+        const last = onto === undefined ? topLevel(toColumn).pop() : topLevel(toColumn)[onto];
+        last.scrollIntoView({block: "center"});
+        const rect = last.getBoundingClientRect();
+        const at = {bubbles: true, cancelable: true, dataTransfer, clientX: rect.left + rect.width / 2,
+            clientY: onto === undefined ? rect.bottom - 3 : rect.top + rect.height / 2};
+        const target = document.elementFromPoint(at.clientX, at.clientY) || last;
+        const over = new DragEvent("dragover", at);
+        target.dispatchEvent(over);
+        const effect = dataTransfer.dropEffect;
+        target.dispatchEvent(new DragEvent("drop", at));
+        grip.dispatchEvent(new DragEvent("dragend", {bubbles: true}));
+        return {id, effect};
+    }, fromSelector, toColumn, onto);
+    const before = await layoutNow();
+    const within = await gripDrag(".sw-right [fluid-layers=\"sw.widget.friends\"]", ".sw-right");
+    const movedWithin = await smoke.waitFor(async () => {
+        const layout = await layoutNow();
+        return layout.right[layout.right.length - 1] === "sw.widget.friends" ? layout : null;
+    }, 5000);
+    const countOf = (layers, layer) => layers.filter(one => one === layer).length;
+    // A drag made by script carries no drop effect, so that the move is checked by its outcome alone
+    smoke.check(!!movedWithin && movedWithin.right.length === before.right.length &&
+        countOf(movedWithin.right, "sw.widget.friends") === countOf(before.right, "sw.widget.friends") &&
+        movedWithin.materials.right.includes(`fluid-id="${within.id}"`),
+    "A widget dragged by its grip within its column is moved there, keeping its id - not copied", {within, before: before.right, after: movedWithin?.right});
+    const across = await gripDrag(`.sw-left [fluid-layers="${before.left[before.left.length - 1]}"]`, ".sw-right");
+    const movedAcross = await smoke.waitFor(async () => {
+        const layout = await layoutNow();
+        return layout.right.length === before.right.length + 1 ? layout : null;
+    }, 5000);
+    smoke.check(!!movedAcross && movedAcross.left.length === before.left.length - 1 && !movedAcross.materials.left.includes(`fluid-id="${across.id}"`),
+        "A widget dragged by its grip into the other column is moved there, and removed from its own", {across, before, after: movedAcross});
+    // Dropped onto another widget, the two change places
+    const beforeSwap = await layoutNow();
+    const [first, second] = beforeSwap.right;
+    await gripDrag(`.sw-right [fluid-layers="${first}"]`, ".sw-right", 1);
+    const swapped = await smoke.waitFor(async () => {
+        const layout = await layoutNow();
+        return layout.right[0] === second && layout.right[1] === first ? layout : null;
+    }, 5000);
+    smoke.check(first !== second && !!swapped && swapped.right.length === beforeSwap.right.length,
+        "A widget dragged by its grip onto another changes places with it", {before: beforeSwap.right, after: (await layoutNow()).right});
 };
 
 // An element which is not rich text styled from the bar shown over it, and the panel closed
@@ -917,6 +985,7 @@ mypage.runWidgetGestures = async function (frame) {
     });
     smoke.check(dismissed.shownFirst && dismissed.leftColumn && dismissed.scrolled,
         "The grip is dismissed as the pointer leaves the column, and as the page scrolls", dismissed);
+    await mypage.runGripMove(frame);
     // The palette has a row of its own, and the toolbar's commands one beneath it, however wide the page
     await frame.page().setViewport({width: 1800, height: 900});
     const rows = await frame.evaluate(() => {

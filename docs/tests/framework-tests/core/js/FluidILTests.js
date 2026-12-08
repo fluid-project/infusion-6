@@ -1017,6 +1017,42 @@ QUnit.test("Async computation test", async function (assert) {
 });
 
 
+// An effect reading a reactive root and an asynchronous computation, as a page's commit of its edits to a remote store
+// reads the overlay of its edits and its queries of the store - e.g. sw.profilePage's graffitiCommit. The root's value
+// is read as a proxy, so that scoring the effect's edges reads its cell, and the asynchronous computation holds a fit
+// open, which is ended as a cell of it is read - neither may recurse into the other
+fluid.def("fluid.tests.commitOverAsync", {
+    $layers: "fluid.component",
+    seed: 1,
+    overlay: {$reactiveRoot: {}},
+    remote: "$compute:fluid.tests.commitOverAsync.slow({self}.seed)",
+    commit: {
+        $effect: {
+            func: (overlay, remote) => fluid.tests.commitOverAsync.log.push(JSON.stringify(overlay) + "/" + remote),
+            args: ["{self}.overlay", "{self}.remote"]
+        }
+    }
+});
+
+// What the effect sees, kept outside the component - see AGENTS.md
+fluid.tests.commitOverAsync.log = [];
+
+fluid.tests.commitOverAsync.slow = value => new Promise(resolve => setTimeout(() => resolve(value * 10), 10));
+
+QUnit.test("An effect over a reactive root and an asynchronous computation settles once it resolves", async function (assert) {
+    const log = fluid.tests.commitOverAsync.log;
+    log.length = 0;
+    const that = fluid.tests.commitOverAsync();
+    await fluid.siteToPromise(that, "remote");
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual(log, ["{}/10"], "The effect is notified once, with the resolved value");
+    that.overlay.profile = {name: "edited"};
+    fluid.cell.stabilize();
+    assert.deepEqual(log, ["{}/10", "{\"profile\":{\"name\":\"edited\"}}/10"],
+        "A write to the root once the computation has resolved notifies the effect");
+    that.destroy();
+});
+
 // Shape cognition test - framework should only travere and flatten signals in material which is derived from configuration
 
 const $tv = Symbol("fluid.testValue");

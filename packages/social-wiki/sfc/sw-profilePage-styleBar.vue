@@ -109,7 +109,10 @@ sw.styleBar.make = function () {
  */
 sw.styleBar.clicked = function (controller, event) {
     const element = event.target && event.target.nodeType === 1 ? event.target : event.target?.parentElement;
-    const excluded = !element || element.closest(sw.styleBar.excluded);
+    // Nor anything within rich text edited by a block editor nested in a widget, e.g. a card's body - whether or not it is
+    // marked editable at the moment it is clicked
+    const excluded = !element || element.closest(sw.styleBar.excluded) ||
+        element.closest("[data-fluid-block-container] [data-fluid-block-container]");
     sw.styleBar.choose(controller, excluded ? null : element);
 };
 
