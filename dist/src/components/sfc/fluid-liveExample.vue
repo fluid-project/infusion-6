@@ -40,7 +40,7 @@ fluid.def("fluid.liveExample", {
     },
     controller: {
         $bindable: {
-            bind: "fluid.liveExample.bind({self}, {self}.view.renderedContainer)",
+            bind: "fluid.liveExample.bind({self}, {self}.view.container)",
             unbind: "fluid.liveExample.unbind({boundValue})"
         }
     }

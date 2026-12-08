@@ -1,6 +1,6 @@
 {
     "name": "@fluid-project/social-wiki",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "private": true,
     "description": "Pages of social.wiki rendered and edited live by Infusion 6 - a MyPage laid out by its owner from widgets, and hydrated for Graffiti as one document",
     "license": "(BSD-3-Clause OR ECL-2.0)",
@@ -17,7 +17,7 @@
         "test": "node test/mypage-test.js"
     },
     "peerDependencies": {
-        "infusion-6": ">=6.8.0"
+        "infusion-6": ">=6.9.0"
     },
     "dependencies": {
         "markdown-it": "14.3.3"

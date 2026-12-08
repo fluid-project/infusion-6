@@ -24,7 +24,10 @@ fluid.def("fluid.markdownBlock", {
     view: {
         $component: {
             $layers: "fluid.viewComponent",
-            renderView: "$effect:fluid.markdownBlock.renderInto({self}.container, {$parent}.text, {$parent}.asMarkdown)"
+            // This view writes its markup itself rather than patching a template, so it publishes the element it was
+            // given - see fluid.viewComponent
+            container: "{self}.targetContainer",
+            renderView: "$effect:fluid.markdownBlock.renderInto({self}.targetContainer, {$parent}.text, {$parent}.asMarkdown)"
         }
     }
 });

@@ -587,10 +587,10 @@ QUnit.test("Host potentia reach a cross-injected view by refining it", async fun
     await fluid.tests.tldrawAI.loadImports();
     const container = qs(".container");
     assert.deepEqual(fluid.tldraw.hostPotentia(container, "shape:a"),
-        {view: {$component: {container, shapeId: "shape:a"}}}, "Host potentia directed at a widget's own view");
+        {view: {$component: {targetContainer: container, shapeId: "shape:a"}}}, "Host potentia directed at a widget's own view");
     const potentia = fluid.tldraw.hostPotentia(container, "shape:abc");
     // A widget whose view is borrowed is addressed just the same - the options refine the view injected there
-    assert.deepEqual(potentia, {view: {$component: {container, shapeId: "shape:abc"}}},
+    assert.deepEqual(potentia, {view: {$component: {targetContainer: container, shapeId: "shape:abc"}}},
         "Host potentia directed at the view of a widget whose view is borrowed from a subcomponent, as at any widget");
 
     const host = fluid.tests.tldrawAI.host();
@@ -697,7 +697,7 @@ QUnit.test("Problems diagnosed in widgets", async function (assert) {
     fluid.cell.stabilize();
     const uncontainedProblems = fluid.ai.arena.diagnose(uncontained);
     assert.equal(uncontainedProblems.length, 1, "Problem diagnosed in uncontained view");
-    assert.ok(uncontainedProblems[0].includes("Container of view at path"), "Missing container described");
+    assert.ok(uncontainedProblems[0].includes("Target container of view at path"), "Missing container described");
     uncontained.destroy();
     assert.equal(fluid.ai.describeError(fluid.unavailable("Gone wrong")), "Gone wrong", "Unavailable described");
 
@@ -1761,7 +1761,7 @@ QUnit.test("Widgets hosted within an error boundary report their errors on their
     const {hostElement, container, holder} = makeHostElement();
     const reports = [];
     fluid.tldraw.problemReporters.set(hostElement, report => reports.push(report));
-    const widget = fluid.initChildComponent(canvasHost, layerName, {view: {$component: {container, shapeId: "shape:board5"}}});
+    const widget = fluid.initChildComponent(canvasHost, layerName, {view: {$component: {targetContainer: container, shapeId: "shape:board5"}}});
     fluid.cell.stabilize();
     assert.equal(fluid.ptf.componentToShadow(widget).parentShadow, fluid.ptf.componentToShadow(canvasHost), "Widget constructed within its host");
     assert.equal(reports.length, 1, "Failure of widget's layer reported to its host's reporter");

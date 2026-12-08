@@ -32,7 +32,7 @@ fluid.def("fluid.blockEditor", {
     blockEditing: false,
     // The top-level blocks of the source, each with its lines in the whole file
     blocks: "$compute:fluid.blockEditor.segment({self}.editSource, {self}.renderer)",
-    bindBlocks: "$effect:fluid.blockEditor.bind({self}, {self}.view.renderedContainer, {self}.editedHtml, {self}.blocks, {self}.blockEditing)"
+    bindBlocks: "$effect:fluid.blockEditor.bind({self}, {self}.view.container, {self}.editedHtml, {self}.blocks, {self}.blockEditing)"
 });
 
 /**

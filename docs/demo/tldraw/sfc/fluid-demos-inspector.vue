@@ -50,7 +50,7 @@ fluid.def("fluid.demos.inspector", {
     // Where the selected component is declared, if it has no user layers of its own
     defSite: "$compute:fluid.demos.inspector.defSite({self}.model, {self}.effectivePath)",
     effectiveLayer: "$compute:fluid.demos.inspector.effectiveLayer({self}.model, {self}.hierarchy, {self}.selectedLayer, {self}.defSite)",
-    renderGraphs: "$effect:fluid.demos.inspector.renderGraphs({self}, {self}.view.renderedContainer, {self}.model, {self}.effectivePath, {self}.hierarchy, {self}.effectiveLayer, {self}.defSite)",
+    renderGraphs: "$effect:fluid.demos.inspector.renderGraphs({self}, {self}.view.container, {self}.model, {self}.effectivePath, {self}.hierarchy, {self}.effectiveLayer, {self}.defSite)",
     // The anchor line joining the inspector to the widget it inspects, drawn on the canvas beyond the inspector's shape
     anchor: "$compute:fluid.demos.inspector.anchor({self}.hostBounds, {tldrawHost}.widgetShapes, {self}.targetShapeId)",
     anchorLine: {
@@ -75,13 +75,13 @@ fluid.def("fluid.demos.inspector", {
         $component: {
             $layers: "fluid.resizeBar",
             axis: "vertical",
-            before: "$compute:fluid.demos.inspector.pane({inspector}.view.renderedContainer, upper)",
-            after: "$compute:fluid.demos.inspector.pane({inspector}.view.renderedContainer, lower)",
+            before: "$compute:fluid.demos.inspector.pane({inspector}.view.container, upper)",
+            after: "$compute:fluid.demos.inspector.pane({inspector}.view.container, lower)",
             minBefore: 80,
             minAfter: 120,
             view: {
                 $component: {
-                    container: "$compute:fluid.demos.inspector.pane({inspector}.view.renderedContainer, resize-bar)",
+                    targetContainer: "$compute:fluid.demos.inspector.pane({inspector}.view.container, resize-bar)",
                     elideParent: true
                 }
             }
@@ -118,7 +118,7 @@ fluid.def("fluid.demos.inspector", {
             kind: "{self}.part.kind",
             editor: {
                 $bindable: {
-                    bind: "fluid.demos.inspector.bindEditor({self}.view.renderedContainer, {self}.layerName, {self}.kind)",
+                    bind: "fluid.demos.inspector.bindEditor({self}.view.container, {self}.layerName, {self}.kind)",
                     unbind: "fluid.demos.inspector.unbindEditor({boundValue})"
                 }
             },

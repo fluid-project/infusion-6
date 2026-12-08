@@ -90,8 +90,13 @@ harness.startSite = async function (options = {}) {
     const linkPackages = function (repoDir) {
         // A site with no install of its own, as packages/wend-test-site, is built with Infusion's root node_modules,
         // where npm links the workspaces @fluid-project/wend and @fluid-project/wend-theme-beautiful
+        // - or, when testing what a release would publish, with the install of the site made from its tarballs, so that a
+        // site of the scenario's own, e.g. one overlaying a base, is built with the Infusion packed rather than with
+        // whatever Infusion the root's node_modules holds as a peer of wend - see scripts/testPacked.js
         if (!fs.existsSync(path.join(repoDir, "node_modules"))) {
-            fs.symlinkSync(path.join(harness.infusionDir, "node_modules"), path.join(repoDir, "node_modules"));
+            const modulesDir = installedInfusion && process.env.EDIT_TEST_SITE ? path.join(process.env.EDIT_TEST_SITE, "node_modules") :
+                path.join(harness.infusionDir, "node_modules");
+            fs.symlinkSync(modulesDir, path.join(repoDir, "node_modules"));
         }
         if (!installedInfusion) {
             fs.writeFileSync(path.join(repoDir, "moduleOverrides.json5"), JSON.stringify([{moduleName: "infusion-6", baseDir: harness.infusionDir}]));

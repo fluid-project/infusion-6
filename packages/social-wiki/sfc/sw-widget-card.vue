@@ -29,13 +29,13 @@ fluid.def("sw.widget.card", {
             blockEditing: "{profilePage}.editing",
             host: {
                 $bindable: {
-                    bind: "sw.profilePage.hostBlockEdits({self}.view.renderedContainer, {card}.setBody, {profilePage}.dropIntoBlocks)",
+                    bind: "sw.profilePage.hostBlockEdits({self}.view.container, {card}.setBody, {profilePage}.dropIntoBlocks)",
                     unbind: "sw.profilePage.unhostBlockEdits({boundValue})"
                 }
             },
             selectPlaceholder: {
                 $bindable: {
-                    bind: "sw.widget.card.bindPlaceholder({self}.view.renderedContainer, {card}.placeholder)",
+                    bind: "sw.widget.card.bindPlaceholder({self}.view.container, {card}.placeholder)",
                     unbind: "sw.widget.card.unbindPlaceholder({boundValue})"
                 }
             },

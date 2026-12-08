@@ -24,7 +24,7 @@ fluid.def("fluid.fullPageEditor", {
                     $layers: "fluid.templateViewComponent",
                     elideParent: true,
                     template: `<button class="fl-editor-edit" @onclick="{fullPageEditor}.editorVisible = true">Edit</button>`,
-                    container: "$compute:fluid.insertChildContainer(last, editButton, {self}.templateTree, {fullPageEditor}.view.container)"
+                    targetContainer: "$compute:fluid.insertChildContainer(last, editButton, {self}.templateTree, {fullPageEditor}.view.container)"
                 }
             }
         }
@@ -36,7 +36,7 @@ fluid.def("fluid.fullPageEditor", {
                 $component: {
                     $layers: "fluid.templateViewComponent",
                     template: `<div id="fl-inspect-overlay" class="fl-inspect-overlay" @onclick="{editorRoot}.overlayClick()"><div class="fl-inspect-layer"></div></div>`,
-                    container: "$compute:fluid.insertChildContainer(last, inspectOverlay, {self}.templateTree, {fullPageEditor}.view.container)"
+                    targetContainer: "$compute:fluid.insertChildContainer(last, inspectOverlay, {self}.templateTree, {fullPageEditor}.view.container)"
                 }
             }
         }
@@ -52,7 +52,7 @@ fluid.def("fluid.fullPageEditor", {
             view: {
                 $component: {
                     elideParent: true,
-                    container: "$compute:fluid.insertChildContainer(after, resizeBar, {self}.templateTree, {fullPageEditor}.html, {fullPageEditor}.view.container)"
+                    targetContainer: "$compute:fluid.insertChildContainer(after, resizeBar, {self}.templateTree, {fullPageEditor}.html, {fullPageEditor}.view.container)"
                 }
             }
         }
@@ -62,7 +62,7 @@ fluid.def("fluid.fullPageEditor", {
             $layers: "fluid.editorRoot",
             view: {
                 $component: {
-                    container: "$compute:fluid.insertChildContainer(last, editorRoot, {self}.templateTree, {fullPageEditor}.html)",
+                    targetContainer: "$compute:fluid.insertChildContainer(last, editorRoot, {self}.templateTree, {fullPageEditor}.html)",
                     elideParent: true
                 }
             },
@@ -85,7 +85,9 @@ fluid.def("fluid.fullPageEditor", {
         $component: {
             $layers: "fluid.sfcTemplateViewComponent",
             // Override this definition from fluid.viewComponent so we don't obliterate the document
-            renderView: "$effect:fluid.identity({self}.vTree)"
+            renderView: "$effect:fluid.identity({self}.vTree)",
+            // Since it does not render, it publishes the element it was given - see fluid.viewComponent
+            container: "{self}.targetContainer"
         }
     },
     $variety: "frameworkAux"

@@ -364,7 +364,7 @@ fluid.def("fluid.blockEditor", {
     blockEditing: false,
     // The top-level blocks of the source, each with its lines in the whole file
     blocks: "$compute:fluid.blockEditor.segment({self}.editSource, {self}.renderer)",
-    bindBlocks: "$effect:fluid.blockEditor.bind({self}, {self}.view.renderedContainer, {self}.editedHtml, {self}.blocks, {self}.blockEditing)"
+    bindBlocks: "$effect:fluid.blockEditor.bind({self}, {self}.view.container, {self}.editedHtml, {self}.blocks, {self}.blockEditing)"
 });
 
 /**
@@ -2485,7 +2485,7 @@ fluid.def("fluid.sourceView", {
     },
     controller: {
         $bindable: {
-            bind: "fluid.sourceView.bind({self}.view.renderedContainer, {self}.keyBindings)",
+            bind: "fluid.sourceView.bind({self}.view.container, {self}.keyBindings)",
             unbind: "fluid.sourceView.unbind({boundValue})"
         }
     }
@@ -3119,7 +3119,7 @@ fluid.def("fluid.resizeBar", {
     // Drag state is held outside the reactive system so that dragging the bar is not recorded in history
     controller: {
         $bindable: {
-            bind: "fluid.resizeBar.bind({self}.view.renderedContainer, {self}.before, {self}.after, {self}.axis, {self}.minBefore, {self}.minAfter)",
+            bind: "fluid.resizeBar.bind({self}.view.container, {self}.before, {self}.after, {self}.axis, {self}.minBefore, {self}.minAfter)",
             unbind: "fluid.resizeBar.unbind({boundValue})"
         }
     },
@@ -3414,7 +3414,7 @@ fluid.def("sw.profilePage.editPanel", {
     },
     view: {
         $component: {
-            container: "{editPanel}.panelContainer"
+            targetContainer: "{editPanel}.panelContainer"
         }
     }
 });
@@ -3496,7 +3496,7 @@ sw.profilePage.ai.make = async function (element, page) {
         axis: "vertical",
         minBefore: 120,
         minAfter: 160,
-        view: {$component: {container: element.querySelector(".sw-edit-ai-bar"), elideParent: true}}
+        view: {$component: {targetContainer: element.querySelector(".sw-edit-ai-bar"), elideParent: true}}
     });
     await fluid.cell.settle();
     return {component, bar};
@@ -3578,7 +3578,7 @@ sw.profilePage.ai.editOf = function (page) {
             return sw.profilePage.sourcePathOf(fluid.peekMember(page, "sourceMaterial"));
         },
         get blocks() {
-            return ["header", "left", "right"].map(name => fluid.unwrapProxy(fluid.peekMember(page, name + ".view.renderedContainer")))
+            return ["header", "left", "right"].map(name => fluid.unwrapProxy(fluid.peekMember(page, name + ".view.container")))
                 .filter(element => element && !fluid.isUnavailable(element));
         },
         state: {
@@ -3987,7 +3987,7 @@ fluid.def("sw.profilePage.layoutBlocks", {
     focused: "$method:sw.profilePage.layoutFocused({profilePage}, {self}.material, {0})",
     host: {
         $bindable: {
-            bind: "sw.profilePage.hostBlockEdits({self}.view.renderedContainer, {self}.setText, {profilePage}.dropIntoBlocks, {self}.focused)",
+            bind: "sw.profilePage.hostBlockEdits({self}.view.container, {self}.setText, {profilePage}.dropIntoBlocks, {self}.focused)",
             unbind: "sw.profilePage.unhostBlockEdits({boundValue})"
         }
     },
@@ -4100,7 +4100,7 @@ fluid.def("sw.profilePage.styleBar", {
     $layers: "fluid.component",
     bar: {
         $bindable: {
-            bind: "sw.styleBar.bind({profilePage}.view.renderedContainer, {profilePage}.editing, {profilePage}.setStyles)",
+            bind: "sw.styleBar.bind({profilePage}.view.container, {profilePage}.editing, {profilePage}.setStyles)",
             unbind: "sw.styleBar.unbind({boundValue})"
         }
     }
@@ -4706,8 +4706,8 @@ fluid.def("sw.profilePage", {
     splitBar: {
         $component: {
             $layers: "fluid.resizeBar",
-            before: "{profilePage}.left.view.renderedContainer",
-            after: "{profilePage}.right.view.renderedContainer",
+            before: "{profilePage}.left.view.container",
+            after: "{profilePage}.right.view.container",
             minBefore: 160,
             minAfter: 240
         }
@@ -4741,7 +4741,7 @@ fluid.def("sw.profilePage", {
             minAfter: 280,
             view: {
                 $component: {
-                    container: "{profilePage}.panelElements.bar",
+                    targetContainer: "{profilePage}.panelElements.bar",
                     elideParent: true
                 }
             }
@@ -5694,7 +5694,7 @@ sw.profilePage.dock = (open, editing) => {
 // The split between the columns, as the bar left it, written into the CSS rule holding it
 sw.profilePage.splitReleased = (self, event) => {
     if (event.target.closest && event.target.closest(".fl-resize-bar")) {
-        const basis = fluid.peekMember(self, "left.view.renderedContainer").style.flexBasis;
+        const basis = fluid.peekMember(self, "left.view.container").style.flexBasis;
         if (basis) {
             window.swPage.writeSplit(basis);
             sw.profilePage.refreshPageSource(self);
@@ -6050,7 +6050,7 @@ fluid.def("sw.widget.about", {
             blockEditing: "{profilePage}.editing",
             host: {
                 $bindable: {
-                    bind: "sw.profilePage.hostBlockEdits({self}.view.renderedContainer, {profilePage}.setBio, {profilePage}.dropIntoBlocks)",
+                    bind: "sw.profilePage.hostBlockEdits({self}.view.container, {profilePage}.setBio, {profilePage}.dropIntoBlocks)",
                     unbind: "sw.profilePage.unhostBlockEdits({boundValue})"
                 }
             },
@@ -6133,13 +6133,13 @@ fluid.def("sw.widget.card", {
             blockEditing: "{profilePage}.editing",
             host: {
                 $bindable: {
-                    bind: "sw.profilePage.hostBlockEdits({self}.view.renderedContainer, {card}.setBody, {profilePage}.dropIntoBlocks)",
+                    bind: "sw.profilePage.hostBlockEdits({self}.view.container, {card}.setBody, {profilePage}.dropIntoBlocks)",
                     unbind: "sw.profilePage.unhostBlockEdits({boundValue})"
                 }
             },
             selectPlaceholder: {
                 $bindable: {
-                    bind: "sw.widget.card.bindPlaceholder({self}.view.renderedContainer, {card}.placeholder)",
+                    bind: "sw.widget.card.bindPlaceholder({self}.view.container, {card}.placeholder)",
                     unbind: "sw.widget.card.unbindPlaceholder({boundValue})"
                 }
             },

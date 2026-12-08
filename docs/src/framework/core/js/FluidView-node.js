@@ -186,7 +186,7 @@ const $fluidViewNodeScope = function (fluid) {
                 unbind: "fluid.releaseOutputDocument({boundValue})"
             }
         },
-        container: "$compute:fluid.documentElementOf({self}.outputDocument)",
+        targetContainer: "$compute:fluid.documentElementOf({self}.outputDocument)",
         $variety: "framework"
     });
 

@@ -233,7 +233,7 @@ fluid.animateInspectOverlay = function (self, inspectingSite, layerColours, docu
             const layerName = fluid.peek(that.$layers);
             colour = layerColours[layerName] || "transparent";
             Object.values(overlays).map(overlay => overlay.querySelector(".fl-inspect-layer").innerText = layerName);
-            target = fluid.renderedContainerFor(inspectingSite.shadow);
+            target = fluid.containerFor(inspectingSite.shadow);
         }
         fluid.applyOverlay(overlays, target, colour);
     }

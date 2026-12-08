@@ -205,7 +205,11 @@ harness.scenario("Cutting, pasting and dropping widgets and images into a post",
         const transfer = new DataTransfer();
         transfer.items.add(new File([bytes], name, {type}));
         const bounds = element.getBoundingClientRect();
-        const init = {dataTransfer: transfer, bubbles: true, cancelable: true, clientX: bounds.left + bounds.width - 2, clientY: bounds.bottom - 4};
+        // At the end of a paragraph's text, or over the middle of a widget, which takes its place - near a widget's top or
+        // bottom edge, a drop lands before or after it instead (fluid.blockEditor.islandEdge)
+        const widget = typeof(selector) !== "number";
+        const init = {dataTransfer: transfer, bubbles: true, cancelable: true, clientX: bounds.left + bounds.width - 2,
+            clientY: widget ? bounds.top + bounds.height / 2 : bounds.bottom - 4};
         element.dispatchEvent(new DragEvent("dragover", init));
         element.dispatchEvent(new DragEvent("drop", init));
     }, selector, name, type, content);

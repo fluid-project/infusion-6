@@ -16,7 +16,7 @@ fluid.def("fluid.tests.rt.panel", {
             // Bound only in the browser, where the widget's library is loaded
             instance: {
                 $bindable: {
-                    bind: "fluid.tests.rt.panel.bindWidget({self}.view.renderedContainer, {global})",
+                    bind: "fluid.tests.rt.panel.bindWidget({self}.view.container, {global})",
                     onceOnly: true
                 }
             }

@@ -224,7 +224,7 @@ QUnit.test("The bar is rendered as a separator and bound to its elements", async
         minBefore: 100,
         view: {
             $component: {
-                container: holder,
+                targetContainer: holder,
                 elideParent: true
             }
         }
@@ -256,7 +256,7 @@ QUnit.test("A key press resizes elements laid out by the browser", async functio
             before, after,
             view: {
                 $component: {
-                    container: holder,
+                    targetContainer: holder,
                     elideParent: true
                 }
             }

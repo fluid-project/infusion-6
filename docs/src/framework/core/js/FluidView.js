@@ -2342,7 +2342,8 @@ const fluidViewScope = function (fluid) {
 
     /**
      * Bind the root VNode of a component's rendered tree to its container, registering the container against the
-     * component in `fluid.viewContainerRegistry` and exposing it as the `renderedContainer` member of its view.
+     * component in `fluid.viewContainerRegistry` and relaying it into the rendered element cell of its view, from which
+     * the view's `container` is published - see fluid.renderedElementCell
      * @param {Effect[]} templateEffects - An array of effects to contribute any allocated effects to
      * @param {VNode} vnode - The root VNode of the component's rendered tree
      * @param {ComponentComputer} self - The component whose view is rendered
@@ -2359,8 +2360,7 @@ const fluidViewScope = function (fluid) {
             return togo;
         });
         templateEffects.push(bindEffect);
-        const renderedContainer = view[$m].that.renderedContainer;
-        renderedContainer.computed(x => x, [vnode.elementSignal]);
+        fluid.renderedElementCell(view[$m]).computed(x => x, [vnode.elementSignal]);
     };
 
     fluid.removeDomListeners = function (vTreeRec) {
@@ -3116,13 +3116,13 @@ const fluidViewScope = function (fluid) {
         const container = fluid.find(shadows, oneShadow => {
             const viewShadow = oneShadow.that && fluid.hasLayer(oneShadow.that, "fluid.viewComponent") ? oneShadow : fluid.viewShadowFor(oneShadow);
             if (viewShadow) {
-                return viewShadow.that.container;
+                return viewShadow.that.targetContainer;
             } else {
                 // Before a component's view exists, its container may be found in the configuration of its view,
                 // and before a view is instantiated, in its own configuration
                 const layers = (oneShadow.mergeRecords || []).map(mergeRecord => mergeRecord.layer).reverse();
                 return fluid.find(layers, layer => {
-                    const container = layer.view?.$component?.container ?? layer.container;
+                    const container = layer.view?.$component?.targetContainer ?? layer.container;
                     return fluid.isSignal(container) || fluid.isDOMNode(container) ? container : undefined;
                 });
             }
@@ -3363,7 +3363,7 @@ const fluidViewScope = function (fluid) {
     /**
      * @typedef {Object} TemplateSlot
      * @property {String} viewLayer - The layer of the view the slot's record configures
-     * @property {Cell|Object} container - The view's container - a cell relaying the element of the slot's current
+     * @property {Cell|Object} container - The view's targetContainer - a cell relaying the element of the slot's current
      * vnode, or the unavailable value marking a fragment slot
      * @property {Cell|Object|null} containerSource - The element signal of the vnode the container currently relays
      * @property {Cell<VNode>} parentTemplate - The markup found at the slot in the parent's template
@@ -3404,7 +3404,7 @@ const fluidViewScope = function (fluid) {
                         view: {
                             $component: {
                                 $layers: viewLayer,
-                                container,
+                                targetContainer: container,
                                 parentTemplate: parentTemplateCell
                             }
                         }
@@ -3506,7 +3506,7 @@ const fluidViewScope = function (fluid) {
             vnode.elementSignal ||= fluid.cell(fluid.unavailableElement, {name: `Element signal for vnode ${vnode._id}`});
             const view = {
                 $component: {
-                    container: vnode.elementSignal,
+                    targetContainer: vnode.elementSignal,
                     // Held in a cell, as by fluid.templateSlotRecord, since the markup is not configuration - were it
                     // supplied bare it would be expanded as such, and an attribute of the element whose value begins
                     // with "{", e.g. the handler of @onclick="{self}.hit()", would be resolved as a reference
@@ -3622,7 +3622,7 @@ const fluidViewScope = function (fluid) {
                         $component: {
                             ...potentia.view?.$component,
                             $layers: "fluid.viewComponent",
-                            container: vnode.elementSignal,
+                            targetContainer: vnode.elementSignal,
                             parentTemplate
                         }
                     }
@@ -4261,6 +4261,44 @@ const fluidViewScope = function (fluid) {
         self.view.vTree = fluid.unavailable({cause: "Rendering is disabled", variety: "config"});
     };
 
+    /**
+     * Retrieve the cell holding the element onto which a view has rendered the root of its tree - unavailable until the
+     * root has been patched onto it, which it is as the view renders, by fluid.bindContainer. Held by the view's shadow
+     * rather than as a member: it is the machinery from which the view's `container` is published
+     * @param {Shadow} viewShadow - The shadow of a view
+     * @return {Cell<Element|Unavailable>} The cell holding the element once rendered
+     */
+    fluid.renderedElementCell = function (viewShadow) {
+        return viewShadow.renderedElement ||= fluid.cell(fluid.unavailable({cause: "Component not rendered", variety: "config"}),
+            {name: `Rendered element of view at path ${viewShadow.path}`});
+    };
+
+    /**
+     * Determine whether a view has rendered its tree - e.g. one of a member of a list is rendered by the list, though it
+     * has no target container of its own
+     * @param {Shadow} viewShadow - The shadow of a view
+     * @return {Boolean} `true` if the view's tree has been rendered onto an element
+     */
+    fluid.isViewRendered = viewShadow => !fluid.isUnavailable(fluid.renderedElementCell(viewShadow).get());
+
+    /**
+     * Choose the element a view publishes as its `container` - see fluid.viewComponent. This is the element once the
+     * view's template has been rendered into it, so that whatever reaches into the view's markup does so only once it
+     * is there. A view with no template, which never renders, e.g. one whose component reaches only the element itself,
+     * publishes the element it was given at once. Whilst the view's template is pending, e.g. whilst the SFC holding it
+     * loads, it publishes nothing.
+     * @param {ComponentComputer} self - The view
+     * @param {Element|Unavailable} targetContainer - The element the view renders into
+     * @param {VNode|Unavailable} templateTree - The view's template
+     * @return {Element|Unavailable} The element the view publishes as its container
+     */
+    fluid.publishedContainer = function (self, targetContainer, templateTree) {
+        // Read within the computation, so that it is tracked as a dynamic source
+        const rendered = fluid.renderedElementCell(self[$m]).get();
+        return !fluid.isUnavailable(rendered) ? rendered :
+            fluid.isConfigUnavailable(templateTree) && !fluid.isUnavailable(targetContainer) ? targetContainer : rendered;
+    };
+
     // The view of a component, held as its subcomponent "view", which holds all of its view configuration, e.g. its
     // container and template, as well as all the machinery which renders it. A component acquires a view by writing a
     // record at view.$component holding this layer or one derived from it - the component itself bears no view layer.
@@ -4273,19 +4311,30 @@ const fluidViewScope = function (fluid) {
         // of top-level nodes, all of which are rendered within the container, and keeps its whitespace. Elements within
         // it bearing `fluid-layers` are rendered as islands - see fluid.activateTemplate
         verbatim: false,
-        container: "$compute:fluid.unavailable(Container not specified)",
+        // The element the view renders into - e.g. the element bearing @id or @if in the parent's template, the element
+        // bearing `fluid-layers` of an island, or the `container` argument of a free component's creator. A member of a
+        // component list, rendered by the list rather than by its own view, has none
+        targetContainer: fluid.unavailable({cause: "Container not specified", variety: "config"}),
+        // The element holding the view's markup, once its template has been rendered into it - see
+        // fluid.publishedContainer. Code reaching into the view's DOM, e.g. an effect drawing a chart into an element of
+        // the template, waits on this - before the first rendering, which may claim markup rendered statically, whatever
+        // is written into an element the template leaves empty is taken as stale. A view which writes its markup by
+        // some other means than renderView patching its vTree publishes its targetContainer instead
+        container: {
+            $compute: {
+                func: "fluid.publishedContainer",
+                args: ["{self}", "{self}.targetContainer", "{self}.templateTree"],
+                isFree: true
+            }
+        },
         // The markup at our container in our parent's template, supplied by the template record of a parent whose
         // template designates our container with @id
         parentTemplate: fluid.unavailable({cause: "No virtual DOM tree is configured", variety: "config"}),
         // A view with no template of its own renders the markup found at its container in its parent's template - for
         // example, once the $if of a conditional component has become false, and only its parent's template record remains
         templateTree: "$compute:fluid.placeholderTree({self}.parentTemplate)",
-        // Mashed in live by bindContainer called at the end of activateTemplate
-        renderedContainer: {
-            $reactiveRoot: fluid.unavailable({cause: "Component not rendered", variety: "config"})
-        },
         vTree: "$compute:fluid.activateTemplate({self}.templateTree, {$parent}, {self})",
-        renderView: "$effect:fluid.renderView({self}, {self}.container, {self}.vTree)",
+        renderView: "$effect:fluid.renderView({self}, {self}.targetContainer, {self}.vTree)",
         $variety: "framework"
     });
 
@@ -4302,7 +4351,8 @@ const fluidViewScope = function (fluid) {
 
     /**
      * Forward any `container` supplied as an argument to a free component's creator function to the component's view,
-     * as a courtesy to its callers
+     * as a courtesy to its callers. It becomes the view's `targetContainer`, the element the view renders into - see
+     * fluid.viewComponent
      * @param {Object} argLayer - The user arguments
      * @return {Object} The upgraded user arguments
      */
@@ -4312,7 +4362,7 @@ const fluidViewScope = function (fluid) {
             togo = argLayer;
         } else {
             const {container, ...rest} = argLayer;
-            togo = {...rest, view: {...rest.view, $component: {...rest.view?.$component, container}}};
+            togo = {...rest, view: {...rest.view, $component: {...rest.view?.$component, targetContainer: container}}};
         }
         return togo;
     };
@@ -4328,24 +4378,24 @@ const fluidViewScope = function (fluid) {
     };
 
     /**
-     * Retrieve the DOM element onto which a component's view is currently rendered
+     * Retrieve the element holding the markup of a component's view - its view's `container`
      * @param {Shadow} shadow - The shadow of a component
-     * @return {Element|Unavailable|undefined} The rendered container, or an unavailable value if the component's view
-     * is not rendered, or `undefined` if it has no view
+     * @return {Element|Unavailable|undefined} The container, or an unavailable value if the component's view has not
+     * rendered, or `undefined` if it has no view
      */
-    fluid.renderedContainerFor = function (shadow) {
+    fluid.containerFor = function (shadow) {
         const viewShadow = fluid.viewShadowFor(shadow);
-        return viewShadow && fluid.deSignal(viewShadow.that.renderedContainer);
+        return viewShadow && fluid.deSignal(viewShadow.that.container);
     };
 
     // A self-templating component that uses the existing DOM document contents as its template
     fluid.def("fluid.selfTemplateRootViewComponent", {
         $layers: "fluid.viewComponent",
         templateContainer: fluid.unavailable({cause: "No template container is configured", variety: "config"}),
-        container: "{self}.templateContainer",
+        targetContainer: "{self}.templateContainer",
         templateTree: {
             $bindable: {
-                bind: "fluid.captureViewTemplate({self}.container)"
+                bind: "fluid.captureViewTemplate({self}.targetContainer)"
             }
         },
         elideParent: false,
@@ -4604,7 +4654,7 @@ const fluidViewScope = function (fluid) {
      */
     fluid.potentiaContainer = function (shadow) {
         const mergeRecords = shadow.potentia._value.mergeRecords;
-        return mergeRecords.reduce((acc, record) => record.layer?.view?.$component?.container || record.layer?.container || acc, null);
+        return mergeRecords.reduce((acc, record) => record.layer?.view?.$component?.targetContainer || record.layer?.container || acc, null);
     };
 
     fluid.possiblyRenderError = function (shadow) {
@@ -4621,7 +4671,8 @@ const fluidViewScope = function (fluid) {
         } else if (that?.$layers.includes("fluid.viewComponent")) {
             const vTree = fluid.deSignal(that.vTree);
             if (fluid.isErrorUnavailable(vTree)) {
-                fluid.reportRenderError({shadow, container: fluid.deSignal(that.container), unavailable: vTree});
+                // Reported into the element it was to render into, since a view which fails to render has no container
+                fluid.reportRenderError({shadow, container: fluid.deSignal(that.targetContainer), unavailable: vTree});
             }
         }
     };
@@ -4797,7 +4848,7 @@ const fluidViewScope = function (fluid) {
                             ...potentia.view,
                             $component: {
                                 ...potentia.view?.$component,
-                                container: element
+                                targetContainer: element
                             }
                         }
                     });

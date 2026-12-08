@@ -25,7 +25,7 @@ fluid.def("sw.widget.about", {
             blockEditing: "{profilePage}.editing",
             host: {
                 $bindable: {
-                    bind: "sw.profilePage.hostBlockEdits({self}.view.renderedContainer, {profilePage}.setBio, {profilePage}.dropIntoBlocks)",
+                    bind: "sw.profilePage.hostBlockEdits({self}.view.container, {profilePage}.setBio, {profilePage}.dropIntoBlocks)",
                     unbind: "sw.profilePage.unhostBlockEdits({boundValue})"
                 }
             },

@@ -163,7 +163,7 @@ fluid.tldraw.reportWidgetError = function (report) {
  * @return {Object} The potentia to be supplied to the widget's creator function
  */
 fluid.tldraw.hostPotentia = function (container, shapeId, shapeConfig) {
-    return {view: {$component: {container, shapeId, ...(shapeConfig ? {shape: shapeConfig} : {})}}};
+    return {view: {$component: {targetContainer: container, shapeId, ...(shapeConfig ? {shape: shapeConfig} : {})}}};
 };
 
 /**
@@ -316,7 +316,7 @@ fluid.tldraw.writeShapeConfig = function (parts, layerName, config) {
             // What the host supplied is removed, wherever it was written
             const supplied = fluid.tldraw.findViewPotentia(potentia);
             if (supplied) {
-                delete supplied.container;
+                delete supplied.targetContainer;
                 delete supplied.shapeId;
                 delete supplied.shape;
             }
@@ -579,7 +579,7 @@ fluid.tldraw.bindResizeBar = function (dokkument) {
             minAfter: fluid.tldraw.minPanelWidth,
             view: {
                 $component: {
-                    container: dokkument.getElementById("ai-resize-bar"),
+                    targetContainer: dokkument.getElementById("ai-resize-bar"),
                     elideParent: true
                 }
             }

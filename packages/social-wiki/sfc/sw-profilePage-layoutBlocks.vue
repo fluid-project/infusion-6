@@ -21,7 +21,7 @@ fluid.def("sw.profilePage.layoutBlocks", {
     focused: "$method:sw.profilePage.layoutFocused({profilePage}, {self}.material, {0})",
     host: {
         $bindable: {
-            bind: "sw.profilePage.hostBlockEdits({self}.view.renderedContainer, {self}.setText, {profilePage}.dropIntoBlocks, {self}.focused)",
+            bind: "sw.profilePage.hostBlockEdits({self}.view.container, {self}.setText, {profilePage}.dropIntoBlocks, {self}.focused)",
             unbind: "sw.profilePage.unhostBlockEdits({boundValue})"
         }
     },

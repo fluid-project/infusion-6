@@ -47,7 +47,7 @@ const $fluidViewBrowserScope = function (fluid) {
         $layers: "fluid.viewComponent",
         documentLocation: fluid.unavailable({cause: "Location of output document not configured", variety: "config"}),
         baseURL: "",
-        container: "$compute:fluid.hostDocumentElement({self}.documentLocation, {self}.baseURL)",
+        targetContainer: "$compute:fluid.hostDocumentElement({self}.documentLocation, {self}.baseURL)",
         $variety: "framework"
     });
 
@@ -236,7 +236,7 @@ const $fluidViewBrowserScope = function (fluid) {
         view: {
             $component: {
                 $layers: "fluid.viewComponent",
-                container: document
+                targetContainer: document
             }
         },
         pressListener: {

@@ -89,9 +89,17 @@ boots the checkout of Infusion named there, and every other module named is acqu
 checkout in socialwiki's `vite preview` on :5173, copy `moduleOverrides.localhost.json5` to
 `../socialwiki/dist/moduleOverrides.json5`; every edit to an SFC or script here is then seen on the Edit lens's Refresh.
 
-The bootstrap fetched from the CDN must be one which honours a host's overrides - Infusion 6.8.0 or later. Until that is
-tagged, pass `--cdn` the root of one which is, e.g. jsDelivr's copy of a pushed commit,
+The bootstrap fetched from the CDN must be one which honours a host's overrides, as Infusion 6.8.0 and later do. The
+default CDN is the tag of this checkout's version, which must therefore have been released. To publish against a commit
+not yet released, pass `--cdn` the root of its copy, e.g. jsDelivr's copy of a pushed commit,
 `https://cdn.jsdelivr.net/gh/fluid-project/infusion-6@<commit>/`.
+
+## Releases
+
+The package is private, and is never packed or tagged by itself - `npm run release` skips it. A published page reaches
+its SFCs and scripts as the module `%social-wiki` at the same CDN root as Infusion, i.e. `packages/social-wiki/` of this
+repository at Infusion's tag, so it is released with each release of Infusion, at Infusion's version. Its own version
+records what changed, and its `peerDependencies` the Infusion it needs.
 
 ## Testing
 
@@ -104,6 +112,4 @@ own text to a fixed point, the layout edited live, its source, its SFCs redefine
 
 ## Not yet
 
-- Infusion and markdown-it are named by this checkout's paths, and the kernel by the test kernel's - a page published to
-  social.wiki names them by absolute URLs, e.g. on a CDN, and the kernel as `https://social.wiki/init.js`.
 - The package is not yet a workspace of Infusion's root `package.json`, which would change its `package-lock.json`.

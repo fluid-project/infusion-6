@@ -24,7 +24,7 @@ fluid.def("fluid.sourceView", {
     },
     controller: {
         $bindable: {
-            bind: "fluid.sourceView.bind({self}.view.renderedContainer, {self}.keyBindings)",
+            bind: "fluid.sourceView.bind({self}.view.container, {self}.keyBindings)",
             unbind: "fluid.sourceView.unbind({boundValue})"
         }
     }

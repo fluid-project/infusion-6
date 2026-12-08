@@ -251,8 +251,8 @@ fluid.def("sw.profilePage", {
     splitBar: {
         $component: {
             $layers: "fluid.resizeBar",
-            before: "{profilePage}.left.view.renderedContainer",
-            after: "{profilePage}.right.view.renderedContainer",
+            before: "{profilePage}.left.view.container",
+            after: "{profilePage}.right.view.container",
             minBefore: 160,
             minAfter: 240
         }
@@ -286,7 +286,7 @@ fluid.def("sw.profilePage", {
             minAfter: 280,
             view: {
                 $component: {
-                    container: "{profilePage}.panelElements.bar",
+                    targetContainer: "{profilePage}.panelElements.bar",
                     elideParent: true
                 }
             }
@@ -1239,7 +1239,7 @@ sw.profilePage.dock = (open, editing) => {
 // The split between the columns, as the bar left it, written into the CSS rule holding it
 sw.profilePage.splitReleased = (self, event) => {
     if (event.target.closest && event.target.closest(".fl-resize-bar")) {
-        const basis = fluid.peekMember(self, "left.view.renderedContainer").style.flexBasis;
+        const basis = fluid.peekMember(self, "left.view.container").style.flexBasis;
         if (basis) {
             window.swPage.writeSplit(basis);
             sw.profilePage.refreshPageSource(self);

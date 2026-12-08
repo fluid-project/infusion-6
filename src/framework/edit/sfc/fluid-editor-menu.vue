@@ -41,7 +41,7 @@ fluid.def("fluid.editor.menu", {
     pressDismiss: {
         $effect: {
             func: "fluid.editor.menu.pressDismiss",
-            args: ["{self}", fluid.globalDismissalSignal, "{self}.view.renderedContainer"]
+            args: ["{self}", fluid.globalDismissalSignal, "{self}.view.container"]
         }
     },
     inspect: {

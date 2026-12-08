@@ -30,7 +30,7 @@ fluid.def("fluid.codemirror", {
     },
     instance: {
         $bindable: {
-            bind: "fluid.codemirror.construct({self}, {fluid.editor}, {self}.view.renderedContainer)",
+            bind: "fluid.codemirror.construct({self}, {fluid.editor}, {self}.view.container)",
             unbind: "fluid.codemirror.destroy({boundValue})",
             // Constructed exactly once in our lifetime, so that its undo history, selection and scroll position are kept
             onceOnly: true

@@ -33,7 +33,7 @@ fluid.def("fluid.resizeBar", {
     // Drag state is held outside the reactive system so that dragging the bar is not recorded in history
     controller: {
         $bindable: {
-            bind: "fluid.resizeBar.bind({self}.view.renderedContainer, {self}.before, {self}.after, {self}.axis, {self}.minBefore, {self}.minAfter)",
+            bind: "fluid.resizeBar.bind({self}.view.container, {self}.before, {self}.after, {self}.axis, {self}.minBefore, {self}.minAfter)",
             unbind: "fluid.resizeBar.unbind({boundValue})"
         }
     },

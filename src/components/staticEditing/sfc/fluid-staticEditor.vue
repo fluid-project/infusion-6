@@ -97,7 +97,7 @@ fluid.def("fluid.staticEditor", {
     },
     controller: {
         $bindable: {
-            bind: "fluid.staticEditing.bind({self}.state, {self}.sourceView.controller, {self}.view.renderedContainer, {self}.provenance, {self}.config)",
+            bind: "fluid.staticEditing.bind({self}.state, {self}.sourceView.controller, {self}.view.container, {self}.provenance, {self}.config)",
             unbind: "fluid.staticEditing.unbind({boundValue})",
             // Bound once, since its arguments include the reactive state which it writes
             onceOnly: true

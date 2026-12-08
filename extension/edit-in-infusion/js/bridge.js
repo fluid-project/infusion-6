@@ -476,7 +476,7 @@
                     after: document.querySelector(panel),
                     minBefore: 320,
                     minAfter: 280,
-                    view: {$component: {container: document.querySelector(bar), elideParent: true}}
+                    view: {$component: {targetContainer: document.querySelector(bar), elideParent: true}}
                 });
                 await fluid.cell.settle();
             }

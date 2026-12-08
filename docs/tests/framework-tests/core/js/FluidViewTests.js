@@ -69,14 +69,14 @@ QUnit.test("Rendering machinery is hosted by a view subcomponent - FLUID-7019", 
     assert.notOk(that.$layers.some(layerName => layerName !== "fluid.component" && layerName !== "fluid.tests.basicRender"),
         "Principal component has no view layers");
     assert.ok(fluid.hasLayer(that.view, "fluid.viewComponent"), "Principal component has a view subcomponent");
-    ["container", "template", "templateTree", "elideParent", "vTree", "renderView", "renderedContainer"].forEach(member => {
+    ["container", "targetContainer", "template", "templateTree", "elideParent", "vTree", "renderView"].forEach(member => {
         assert.equal(that[member], undefined, `View member ${member} is not a member of the principal component`);
     });
     assert.equal(that.view.template, "<div>@{text}</div>", "Template is configured on the view");
     assert.equal(that.view.vTree.children[0].text.get(), "Initial value", "Rendered tree is a member of the view, with references resolved against the principal");
-    assert.equal(that.view.container, container, "Container supplied to the free creator function is forwarded to the view");
-    assert.equal(that.view.renderedContainer, container, "View exposes its rendered container");
-    assert.equal(fluid.renderedContainerFor(shadow), container, "Rendered container is retrievable from principal's shadow");
+    assert.equal(that.view.targetContainer, container, "Container supplied to the free creator function is forwarded to the view as its target");
+    assert.equal(that.view.container, container, "View publishes the element once rendered as its container");
+    assert.equal(fluid.containerFor(shadow), container, "Container is retrievable from principal's shadow");
     assert.equal(fluid.shadowForElement(container), shadow, "Container is registered against the principal component");
     that.destroy();
 });
@@ -635,7 +635,7 @@ fluid.def("fluid.tests.fullPageEditor", {
                 $component: {
                     $layers: "fluid.templateViewComponent",
                     template: `<button style="position: fixed; top: 1em; right: 1em;">Edit</button>`,
-                    container: "$compute:fluid.insertChildContainer(before, editButton, {self}.templateTree, {fullPageEditor}.view.renderedContainer)"
+                    targetContainer: "$compute:fluid.insertChildContainer(before, editButton, {self}.templateTree, {fullPageEditor}.view.container)"
                 }
             }
         }
@@ -1321,7 +1321,7 @@ QUnit.test("Cross-injected views - FLUID-7020", function (assert) {
         view1: {
             $component: {
                 view: {
-                    $component: {container}
+                    $component: {targetContainer: container}
                 }
             }
         }
@@ -1337,7 +1337,7 @@ QUnit.test("Cross-injected views - FLUID-7020", function (assert) {
     assert.equal(that.view, that.view1.view, "Outer component's view is the first component's view");
     assert.ok(fluid.hasLayer(that.view, "fluid.viewComponent"), "Outer component's view is a view component");
     assert.equal(fluid.viewShadowFor(shadow), viewShadow, "Outer component's view is found as its view subcomponent");
-    assert.equal(fluid.renderedContainerFor(shadow), container, "Outer component exposes the first component's rendered container");
+    assert.equal(fluid.containerFor(shadow), container, "Outer component exposes the first component's container");
 
     assert.equal(that.view2.view, that.view1.view, "Second component's view is the first component's view");
     assert.equal(fluid.viewShadowFor(view2Shadow), viewShadow, "Second component's view is found as its view subcomponent");
@@ -1550,7 +1550,7 @@ QUnit.test("Errors in rendering are reported to the nearest error boundary, or r
     bounded.destroy();
     fluid.tests.errorReports.length = 0;
 
-    const rejected = fluid.initChildComponent(boundary, "fluid.tests.rejectedLayer", {view: {$component: {container}}});
+    const rejected = fluid.initChildComponent(boundary, "fluid.tests.rejectedLayer", {view: {$component: {targetContainer: container}}});
     fluid.cell.stabilize();
     assert.equal(fluid.tests.errorReports.length, 1, "Failure of component's own layer reported to the boundary");
     assert.ok(fluid.tests.errorReports[0].container === container && fluid.tests.causesOf(fluid.tests.errorReports[0].unavailable).some(cause =>
@@ -1559,7 +1559,7 @@ QUnit.test("Errors in rendering are reported to the nearest error boundary, or r
     boundary.destroy();
     fluid.tests.errorReports.length = 0;
 
-    const rejectedFree = fluid.initFreeComponent("fluid.tests.rejectedLayer", {view: {$component: {container}}});
+    const rejectedFree = fluid.initFreeComponent("fluid.tests.rejectedLayer", {view: {$component: {targetContainer: container}}});
     fluid.cell.stabilize();
     assert.ok(qs(".fl-error", container)?.textContent.includes("Layer rejected for testing"),
         "Failure of component's own layer rendered in place where there is no boundary");
@@ -2459,7 +2459,7 @@ fluid.def("fluid.tests.dismissablePopup", {
     pressDismiss: {
         $effect: {
             func: "fluid.tests.dismissablePopup.pressDismiss",
-            args: ["{self}", fluid.globalDismissalSignal, "{self}.view.renderedContainer"]
+            args: ["{self}", fluid.globalDismissalSignal, "{self}.view.container"]
         }
     }
 });
@@ -2562,7 +2562,7 @@ fluid.def("fluid.tests.localDismissal", {
     root: null,
     view: {
         $component: {
-            container: "{fluid.tests.localDismissal}.root"
+            targetContainer: "{fluid.tests.localDismissal}.root"
         }
     }
 });
@@ -2596,7 +2596,7 @@ fluid.def("fluid.tests.selfWidget", {
     view: {
         $component: {
             $layers: "fluid.templateViewComponent",
-            container: "{fluid.tests.selfWidget}.container",
+            targetContainer: "{fluid.tests.selfWidget}.container",
             template: `<div><button @onclick="{fluid.tests.selfWidget}.bump()"/><input value="@{{fluid.tests.selfSourced}.text}"/></div>`
         }
     },
@@ -3032,6 +3032,155 @@ QUnit.test("An island within verbatim markup claimed from earlier markup keeps w
     host.remove();
 });
 
+// An island which draws into an element its template leaves empty, as a chart draws into its plotting area - reaching
+// it through its view's container, as an author would
+fluid.def("fluid.tests.drawingIsland", {
+    $layers: "fluid.component",
+    label: "{self}.dataset.label",
+    view: {
+        $component: {
+            $layers: "fluid.templateViewComponent",
+            template: `<figure class="drawing"><figcaption>@{label}</figcaption><div class="area"></div></figure>`
+        }
+    },
+    drawEffect: "$effect:fluid.tests.drawingIsland.draw({self}.view.container, {self}.label)"
+});
+
+fluid.tests.drawingIsland.draw = function (container, label) {
+    const area = container.querySelector(".area");
+    area.innerHTML = `<span class="drawn">${label}</span>`;
+};
+
+fluid.def("fluid.tests.drawingIslandContent", {
+    $layers: "fluid.component",
+    html: `<p>Before</p><div fluid-layers="fluid.tests.drawingIsland" data-label="Drawn"></div><p>After</p>`,
+    view: {
+        $component: {
+            $layers: "fluid.templateViewComponent",
+            verbatim: true,
+            template: "{$parent}.html"
+        }
+    }
+});
+
+/**
+ * Render content holding a `fluid.tests.drawingIsland` as a static build would, leaving its drawing area as the build
+ * leaves it - holding whatever an earlier drawing left there, since a build's drawing is not the client's to keep
+ * @param {Element} container - The element to render the build into, which is then emptied
+ * @return {String} The built markup
+ */
+fluid.tests.drawingIsland.build = function (container) {
+    const builtHost = document.createElement("div");
+    container.appendChild(builtHost);
+    const built = fluid.tests.drawingIslandContent({container: builtHost});
+    fluid.cell.stabilize();
+    qs(".area", builtHost).innerHTML = `<span class="stale">Stale</span>`;
+    const builtMarkup = builtHost.innerHTML;
+    built.destroy();
+    builtHost.remove();
+    return builtMarkup;
+};
+
+QUnit.test("An island drawing through its view's container into markup claimed from a static build keeps its drawing", function (assert) {
+    const container = qs(".container");
+    const builtMarkup = fluid.tests.drawingIsland.build(container);
+    assert.ok(builtMarkup.includes("<figcaption>Drawn</figcaption>"), "The build rendered the island's template");
+
+    // As a client boots the content over that markup
+    const host = document.createElement("div");
+    host.innerHTML = builtMarkup;
+    container.appendChild(host);
+    const staticFigure = qs(".drawing", host);
+    const that = fluid.tests.drawingIslandContent({container: host});
+    fluid.cell.stabilize();
+    assert.equal(qs(".drawing", host), staticFigure, "Island's markup claimed from the build");
+    assert.equal(qs(".stale", host), null, "What the build left in the empty drawing area is taken as stale");
+    assert.deepEqual(qsa(".area > *", host).map(node => node.className), ["drawn"],
+        "The island's drawing, made through its view's container, survives the rendering which claims the build");
+    assert.equal(qs(".drawn", host).textContent, "Drawn", "The drawing is the island's");
+    that.destroy();
+    host.remove();
+});
+
+QUnit.test("An element booting itself over markup from a static build keeps the drawing made through its view's container", async function (assert) {
+    const container = qs(".container");
+    const builtMarkup = fluid.tests.drawingIsland.build(container);
+    // The island's own element, as the build rendered it, booted as a free component by the document's self-boot
+    const host = document.createElement("div");
+    host.innerHTML = builtMarkup;
+    const element = qs("[fluid-layers]", host);
+    element.classList.add("self-booted");
+    container.appendChild(element);
+    // The document's self-boot effect observes the document for such elements, and reports asynchronously
+    const deadline = Date.now() + 2000;
+    while (!fluid.viewContainerRegistry.get(element) && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    fluid.cell.stabilize();
+    const shadow = fluid.viewContainerRegistry.get(element);
+    assert.ok(shadow, "The element is booted");
+    assert.equal(qs(".stale", element), null, "What the build left in the empty drawing area is taken as stale");
+    assert.deepEqual(qsa(".area > *", element).map(node => node.className), ["drawn"],
+        "The element's drawing, made through its view's container, survives the rendering which claims the build");
+    shadow?.that.destroy();
+    element.remove();
+});
+
+// A component whose view has no template, and so never renders, which reaches only the element itself
+fluid.def("fluid.tests.templatelessView", {
+    $layers: "fluid.component",
+    view: {
+        $component: {
+            $layers: "fluid.viewComponent"
+        }
+    },
+    markEffect: "$effect:fluid.tests.templatelessView.mark({self}.view.container)"
+});
+
+fluid.tests.templatelessView.mark = function (container) {
+    container.setAttribute("data-marked", "true");
+};
+
+QUnit.test("A view with no template publishes the element it was supplied as its container", function (assert) {
+    const container = qs(".container");
+    const host = document.createElement("div");
+    container.appendChild(host);
+    const that = fluid.tests.templatelessView({container: host});
+    fluid.cell.stabilize();
+    assert.equal(that.view.container, host, "The view's container is the element supplied");
+    assert.equal(host.getAttribute("data-marked"), "true", "An effect reaching the element through the view's container runs");
+    that.destroy();
+    host.remove();
+});
+
+// A component whose template is pending, as whilst the SFC holding it loads
+fluid.def("fluid.tests.pendingTemplateView", {
+    $layers: "fluid.component",
+    template: fluid.unavailable({message: "Pending I/O", variety: "pending"}),
+    view: {
+        $component: {
+            $layers: "fluid.templateViewComponent",
+            template: "{$parent}.template"
+        }
+    }
+});
+
+QUnit.test("A view whose template is pending publishes its container only once rendered", function (assert) {
+    const container = qs(".container");
+    const host = document.createElement("div");
+    container.appendChild(host);
+    const that = fluid.tests.pendingTemplateView({container: host});
+    fluid.cell.stabilize();
+    const viewShadow = that.view[fluid.proxySymbol].shadow;
+    assert.ok(fluid.isUnavailable(fluid.deSignal(viewShadow.that.container)), "The view publishes no container whilst its template is pending");
+    that.template = `<div class="arrived">Arrived</div>`;
+    fluid.cell.stabilize();
+    assert.equal(that.view.container, host, "The view publishes the element once rendered into it");
+    assert.equal(host.textContent, "Arrived", "The template is rendered");
+    that.destroy();
+    host.remove();
+});
+
 fluid.def("fluid.tests.lateIslandContent", {
     $layers: "fluid.component",
     html: `<p>Before</p><div fluid-layers="fluid.tests.lateIsland" data-caption="A caption" data-src="a.png"></div>`,
@@ -3369,7 +3518,7 @@ QUnit.test("A container given to a component borrowing its subcomponent's view r
         view: "{first}.view"
     });
     const container = qs(".container");
-    // The creator function forwards its container to view.$component.container, which refines the borrowed view
+    // The creator function forwards its container to view.$component.targetContainer, which refines the borrowed view
     const that = fluid.tests.view.borrowingUmbrella({container});
     fluid.cell.stabilize();
     assert.equal(that.view, that.first.view, "The view is still borrowed");

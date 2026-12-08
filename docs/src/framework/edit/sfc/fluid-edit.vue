@@ -22,7 +22,7 @@ fluid.def("fluid.edit", {
             },
             view: {
                 $component: {
-                    container: {
+                    targetContainer: {
                         $compute: {
                             // We put in liveQuerySelector here, which although it was unnecessary, triggered endless
                             // reevaluation and then a batch count cycle failure

@@ -646,7 +646,7 @@ const fluidStaticEditingScope = function (fluid) {
     };
 
     // Members which every component has of the framework, not offered for completing a template's references
-    fluid.staticEditing.frameworkMembers = new Set(["view", "template", "container", "elideParent", "events", "renderedContainer"]);
+    fluid.staticEditing.frameworkMembers = new Set(["view", "template", "container", "elideParent", "events", "targetContainer"]);
 
     /**
      * Respond to text typed into the framing edited in place - it is written back into the template a moment after the
@@ -1813,7 +1813,7 @@ const fluidStaticEditingScope = function (fluid) {
             // buttons are beneath it, outside what the bar shares
             minBefore: 160,
             minAfter: 160,
-            view: {$component: {container: panel.querySelector(".fluid-edit-ai-bar"), elideParent: true}}
+            view: {$component: {targetContainer: panel.querySelector(".fluid-edit-ai-bar"), elideParent: true}}
         });
         // Each drag, or nudge, of the bar is remembered as it ends, and begins with what edits the page holding the room
         // its controls need

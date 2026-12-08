@@ -19,7 +19,7 @@ fluid.def("beautifulWend.comments.giscus", {
     widget: "$compute:beautifulWend.comments.giscus.widget({self}.repo, {self}.repoId, {self}.category, {self}.categoryId, {self}.term, {site}.lang)",
     // The widget's settings as JSON, written into the template, or "" if no discussion is shown
     settings: "$compute:beautifulWend.comments.giscus.settings({self}.widget)",
-    mountFrame: "$effect:beautifulWend.comments.giscus.mount({self}.view.renderedContainer, {self}.settings)"
+    mountFrame: "$effect:beautifulWend.comments.giscus.mount({self}.view.container, {self}.settings)"
 });
 
 fluid.registerNamespace("beautifulWend.comments.giscus");

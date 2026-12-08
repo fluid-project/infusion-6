@@ -49,13 +49,13 @@ fluid.def("fluid.layerPicker", {
     listClick: {
         $method: {
             func: "fluid.layerPicker.listClick",
-            args: ["{self}.state", "{self}.view.renderedContainer", "{0}:event"]
+            args: ["{self}.state", "{self}.view.container", "{0}:event"]
         }
     },
     // The list is closed by a press anywhere outside it
     closer: {
         $bindable: {
-            bind: "fluid.layerPicker.bindCloser({self}.state, {self}.view.renderedContainer)",
+            bind: "fluid.layerPicker.bindCloser({self}.state, {self}.view.container)",
             unbind: "fluid.layerPicker.unbindCloser({boundValue})"
         }
     },

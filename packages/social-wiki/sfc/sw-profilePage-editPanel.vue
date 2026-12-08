@@ -33,7 +33,7 @@ fluid.def("sw.profilePage.editPanel", {
     },
     view: {
         $component: {
-            container: "{editPanel}.panelContainer"
+            targetContainer: "{editPanel}.panelContainer"
         }
     }
 });
@@ -115,7 +115,7 @@ sw.profilePage.ai.make = async function (element, page) {
         axis: "vertical",
         minBefore: 120,
         minAfter: 160,
-        view: {$component: {container: element.querySelector(".sw-edit-ai-bar"), elideParent: true}}
+        view: {$component: {targetContainer: element.querySelector(".sw-edit-ai-bar"), elideParent: true}}
     });
     await fluid.cell.settle();
     return {component, bar};
@@ -197,7 +197,7 @@ sw.profilePage.ai.editOf = function (page) {
             return sw.profilePage.sourcePathOf(fluid.peekMember(page, "sourceMaterial"));
         },
         get blocks() {
-            return ["header", "left", "right"].map(name => fluid.unwrapProxy(fluid.peekMember(page, name + ".view.renderedContainer")))
+            return ["header", "left", "right"].map(name => fluid.unwrapProxy(fluid.peekMember(page, name + ".view.container")))
                 .filter(element => element && !fluid.isUnavailable(element));
         },
         state: {

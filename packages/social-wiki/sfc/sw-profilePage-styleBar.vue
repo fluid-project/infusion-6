@@ -11,7 +11,7 @@ fluid.def("sw.profilePage.styleBar", {
     $layers: "fluid.component",
     bar: {
         $bindable: {
-            bind: "sw.styleBar.bind({profilePage}.view.renderedContainer, {profilePage}.editing, {profilePage}.setStyles)",
+            bind: "sw.styleBar.bind({profilePage}.view.container, {profilePage}.editing, {profilePage}.setStyles)",
             unbind: "sw.styleBar.unbind({boundValue})"
         }
     }
