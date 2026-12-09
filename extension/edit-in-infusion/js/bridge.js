@@ -9,7 +9,10 @@
 // Policy, which admits only the extension's files; one inserted by this bridge, which runs in the page's world, is held
 // to the page's policy, as the page's own scripts are. So the two talk by events on the document, whose details are
 // JSON strings:
-//   fluid-edit-bridge-request  {id, op: "load", scripts}      - load these scripts, in order, into the page
+//   fluid-edit-bridge-request  {id, op: "prefetch", frameworkRoot, model, blockEditor, yaml, scripts} - start
+//                                                               fetching what making the page editable will need
+//                                                               - see bridge.prefetch
+//                              {id, op: "load", scripts}      - load these scripts, in order, into the page
 //                              {id, op: "render", global, text} - render `text` with the pipeline at window[global]
 //                              {id, op: "headings", global, text} - list the headings of `text`, with the ids the
 //                                                               pipeline gives them, for completing links to them
@@ -107,8 +110,8 @@
         bridge.loadBlockEditor = function (widgets) {
             if (!bridge.blockEditorLoaded) {
                 bridge.blockEditorLoaded = (async () => {
-                    await bridge.loadScript(bridge.editingFile("js/fluid-markdownSerializer.js"));
-                    const text = await (await fetch(bridge.editingFile("sfc/fluid-blockEditor.vue"))).text();
+                    const [, text] = await Promise.all([bridge.loadScript(bridge.editingFile("js/fluid-markdownSerializer.js")),
+                        fetch(bridge.editingFile("sfc/fluid-blockEditor.vue")).then(response => response.text())]);
                     bridge.widgets = widgets || null;
                     fluid.loadSFCText("fluid.blockEditor", text);
                     await fluid.cell.waitFor(fluid.subscribeDocToInjections("fluid.blockEditor", document));
@@ -166,8 +169,8 @@
         bridge.bootEditor = function ({provenance, config}) {
             if (!bridge.editorBooted) {
                 bridge.editorBooted = (async function () {
-                    await bridge.loadScript(bridge.frameworkRoot + "src/lib/fluid-lint/fluid-lint.js");
-                    await bridge.loadScript(bridge.editingFile("js/fluid-staticEditing.js"));
+                    await Promise.all([bridge.frameworkRoot + "src/lib/fluid-lint/fluid-lint.js", bridge.editingFile("js/fluid-staticEditing.js")]
+                        .map(bridge.loadScript));
                     fluid.loadImportMap({
                         "fluid.sourceView": {path: bridge.editingFile("sfc/fluid-sourceView.vue")},
                         "fluid.staticEditor": {path: bridge.editingFile("sfc/fluid-staticEditor.vue")}
@@ -206,10 +209,56 @@
             });
         };
 
+        /**
+         * Start fetching what making the page editable will need, so that it arrives together rather than as each step
+         * of boot asks for it - the page's model, the files of the editing machinery which the page will load, and the
+         * YAML parser, a graph of modules otherwise fetched a level at a time once the editor first renders a held post.
+         * Nothing is run: each is preloaded, and the YAML parser imported, ahead of the step which uses it
+         * @param {Object} request - The request
+         * @param {String} request.frameworkRoot - The URL of the root of the site's copy of Infusion
+         * @param {String} [request.model] - The URL of the page's slice of the site's model
+         * @param {Boolean} [request.blockEditor] - Whether the block editor will be loaded
+         * @param {String} [request.yaml] - The URL of the YAML parser's entry point
+         * @param {String[]} [request.scripts] - Further scripts to be loaded, e.g. those of the site's markdown renderer and
+         * its copy of Infusion - any the page holds already are passed over
+         */
+        bridge.prefetch = function ({frameworkRoot, model, blockEditor, yaml, scripts: further = []}) {
+            const editing = file => frameworkRoot + bridge.editingDir + file;
+            const scripts = [...further, editing("js/fluid-withEditing.js"), frameworkRoot + "src/lib/fluid-lint/fluid-lint.js", editing("js/fluid-staticEditing.js"),
+                ...blockEditor ? [editing("js/fluid-markdownSerializer.js")] : []];
+            const fetched = [...model ? [model] : [], editing("sfc/fluid-sourceView.vue"), editing("sfc/fluid-staticEditor.vue"),
+                ...blockEditor ? [editing("sfc/fluid-blockEditor.vue")] : []];
+            const preload = (href, as) => {
+                if (!document.querySelector(`link[rel="preload"][href="${CSS.escape(href)}"]`)) {
+                    const link = document.createElement("link");
+                    link.rel = "preload";
+                    link.as = as;
+                    link.href = href;
+                    // As fetch() asks, so that its request is answered by the preload
+                    if (as === "fetch") {
+                        link.crossOrigin = "anonymous";
+                    }
+                    link.setAttribute("data-fluid-edit", "prefetch");
+                    document.head.appendChild(link);
+                }
+            };
+            const present = new Set([...document.querySelectorAll("script[src]")].map(script => script.src));
+            scripts.filter(src => !present.has(src)).forEach(src => preload(src, "script"));
+            fetched.forEach(src => preload(src, "fetch"));
+            if (yaml && !bridge.yamlImport) {
+                bridge.yamlImport = import(yaml);
+                // Imported again where it is needed, should this fail
+                bridge.yamlImport.catch(() => bridge.yamlImport = null);
+            }
+        };
+
         bridge.loadScript = function (src) {
             if (!bridge.loaded[src]) {
                 bridge.loaded[src] = new Promise((resolve, reject) => {
                     const script = document.createElement("script");
+                    // Not async, so that scripts inserted together are fetched together but run in the order inserted -
+                    // a page's scripts are then loaded in one round trip rather than one each
+                    script.async = false;
                     script.src = src;
                     script.setAttribute("data-fluid-edit", "renderer");
                     script.onload = () => resolve();
@@ -222,11 +271,13 @@
 
         bridge.ops = {
             load: async function (request) {
-                // In order, since each plugin and the pipeline expect markdown-it to be loaded already
-                for (const src of request.scripts) {
-                    await bridge.loadScript(src);
-                }
+                // Run in order, since each plugin and the pipeline expect markdown-it to be loaded already - see loadScript
+                await Promise.all(request.scripts.map(bridge.loadScript));
                 bridge.linkRendererStylesheets(request.scripts);
+                return true;
+            },
+            prefetch: async function (request) {
+                bridge.prefetch(request);
                 return true;
             },
             render: async function (request) {
@@ -333,7 +384,7 @@
             if (!site || !slice || !wendPages || !pipeline) {
                 throw new Error("The page's records can't be made - its tree, or its renderers, are not loaded");
             }
-            bridge.yaml = bridge.yaml || await import(pages.yaml);
+            bridge.yaml = bridge.yaml || await (bridge.yamlImport || import(pages.yaml));
             bridge.renderers.wendMarkdown = bridge.renderers.wendMarkdown || pipeline.make(pipeline.browserLibs(window));
             const held = posts.map(post => wendPages.readHeld({relPath: post.path.replace(/^content\//, ""), text: post.text,
                 baseURL: slice.patch.config.baseURL, markdown: bridge.renderers.wendMarkdown, wendMarkdown: pipeline,
@@ -653,13 +704,9 @@
                         Object.entries(migration.modules).forEach(([id, src]) => bridge.declare(holder, "fluid-module", {id, src}));
                         migration.siteImports.forEach(src => bridge.declare(holder, "fluid-import", {src}));
                         document.body.appendChild(holder);
-                        for (const file of migration.framework.files) {
-                            const src = migration.framework.root + file;
-                            if (!present.has(src)) {
-                                await bridge.loadScript(src);
-                            }
-                        }
-                        await bridge.loadScript(migration.pageBoot);
+                        // Fetched together, run in order - see loadScript
+                        const sources = migration.framework.files.map(file => migration.framework.root + file).filter(src => !present.has(src));
+                        await Promise.all([...sources, migration.pageBoot].map(bridge.loadScript));
                         // The page's tree claims the whole of the page's markup by position as it first renders it, and
                         // would remove whatever else the page then holds - the extension's own, e.g. its editing panel,
                         // is taken out of the page meanwhile, and put back, where the tree will leave it alone

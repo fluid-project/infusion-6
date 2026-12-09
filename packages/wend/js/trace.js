@@ -46,19 +46,18 @@ wend.trace.rendererScripts = [
 ];
 
 // The browser build of the YAML parser the build reads front matter with, published beneath the pipeline's directory as
-// the ES modules it is made of - the client imports its entry point to read the front matter of a post held in the
-// browser as the build will - see pages.js
+// one ES module, bundled by scripts/bundleYaml.mjs into wend's lib - the client imports it to read the front matter of a
+// post held in the browser as the build will - see pages.js
 wend.trace.yamlDir = "yaml";
 
 /**
- * Name the directory beneath the pipeline's in which the YAML parser is published, by its version
- * @param {String} siteDir - The directory holding the site
- * @return {Object} `{name, dir}` - the directory's name, and that of the package's browser build
+ * Name the directory beneath the pipeline's in which the YAML parser is published, by the version of yaml wend
+ * depends on - suffixed, so that a site which published yaml's unbundled tree under its version replaces it
+ * @return {Object} `{name, dir}` - the directory's name, and that of the bundle, holding its index.js
  */
-wend.trace.yamlBuild = function (siteDir) {
-    const yamlPackage = wend.trace.packageDir("yaml", siteDir);
-    return {name: wend.trace.yamlDir + "-" + JSON.parse(fs.readFileSync(path.join(yamlPackage, "package.json"), "utf8")).version,
-        dir: path.join(yamlPackage, "browser", "dist")};
+wend.trace.yamlBuild = function () {
+    const version = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8")).dependencies.yaml;
+    return {name: wend.trace.yamlDir + "-" + version + "-bundled", dir: path.join(__dirname, "..", "lib", "yaml-" + version)};
 };
 
 /**
@@ -158,7 +157,7 @@ wend.trace.publishRenderer = function (siteDir, outDir) {
         return wend.trace.rendererDir + "/" + name;
     });
     // The YAML parser, as its version names it
-    const yamlBuild = wend.trace.yamlBuild(siteDir);
+    const yamlBuild = wend.trace.yamlBuild();
     if (!fs.existsSync(path.join(targetDir, yamlBuild.name))) {
         fs.cpSync(yamlBuild.dir, path.join(targetDir, yamlBuild.name), {recursive: true});
     }
@@ -338,6 +337,23 @@ wend.trace.linkingLayers = function (rendered) {
 };
 
 /**
+ * List the layers borne by the components of an output document's tree, as it stands once rendered - each of its
+ * document component and of every component beneath it
+ * @param {Document} [dokkument] - The output document
+ * @return {String[]} The names of the layers, or none should the document have no component registered against it
+ */
+wend.trace.documentLayers = function (dokkument) {
+    const shadow = dokkument && fluid.viewContainerRegistry.get(dokkument.documentElement);
+    const layers = new Set();
+    const collect = componentShadow => fluid.makeArray(fluid.deSignal(componentShadow.that?.$layers)).forEach(layerName => layers.add(layerName));
+    if (shadow?.that) {
+        collect(shadow);
+        fluid.visitComponentChildren(shadow, collect, {visited: {}});
+    }
+    return [...layers];
+};
+
+/**
  * Form the slice of the site's model from which a single page can be rendered on its own, e.g. by a client booting the
  * page's whole component tree over the page as published: the site's configuration, the page's own record, and the
  * value which the page read of each computation shared with other pages, e.g. the summary of every page used to find
@@ -363,9 +379,11 @@ wend.trace.pageModel = function (trace, page, model) {
         shared.pagesByPermalink = Object.fromEntries([page, ...read].map(other => [other.relPermalink, other]));
     }
     // The layers which rendered the page, so that a client can load their files before booting its tree - whose first
-    // rendering is then its last, claiming the page's markup rather than replacing it once a layer arrives
-    const rendered = new Set(trace.inputs.filter(input => input.kind === "layer" || input.kind === "template")
-        .map(input => input.layerName));
+    // rendering is then its last, claiming the page's markup rather than replacing it once a layer arrives. Those the
+    // trace reaches, and those borne by every component of the page's tree as it stands - the trace's walk upstream from
+    // the page's effects doesn't reach the layers of every component, e.g. those of a post preview's tags
+    const rendered = new Set([...trace.inputs.filter(input => input.kind === "layer" || input.kind === "template")
+        .map(input => input.layerName), ...wend.trace.documentLayers(trace.dokkument)]);
     const layers = [...new Set([...rendered, ...wend.trace.linkingLayers(rendered)])].sort();
     // The site's configuration is the whole of its patch, wend.json - see siteModel.readPatch
     return {patch: model.patch, pages: [page], shared, layers};
@@ -866,7 +884,7 @@ wend.trace.provenanceRecord = function (page, editing, sources, rendererScripts,
     // the build would, with wendPages and the YAML parser whose ES module entry point is `yaml` - see pages.js
     togo.renderers = {
         markdown: {scripts: rendererScripts.map(script => toRoot + script), global: "wendMarkdown"},
-        pages: {global: "wendPages", yaml: toRoot + wend.trace.rendererDir + "/" + wend.trace.yamlBuild(wendSite.siteDir).name + "/index.js"}
+        pages: {global: "wendPages", yaml: toRoot + wend.trace.rendererDir + "/" + wend.trace.yamlBuild().name + "/index.js"}
     };
     // The blocks of a page rendered from a source of its own, as it is rendered - by a component bearing wend.content,
     // over which a client may boot one - so that they may be edited in place

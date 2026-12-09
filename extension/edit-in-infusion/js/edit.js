@@ -185,6 +185,19 @@
                 if (!migration) {
                     throw new Error("the page was published by a build which offers no means of making it live");
                 }
+                // Everything the steps below will fetch is asked for at once, rather than as each step reaches it - the
+                // page's model, its renderer, the editing machinery and the YAML parser. Nothing waits on it, nor fails
+                // for it: each step fetches what it needs regardless
+                const renderers = edit.provenance.renderers || {};
+                edit.ask({
+                    op: "prefetch",
+                    frameworkRoot: absolute(migration.framework.root),
+                    model: edit.provenance.model && absolute(edit.provenance.model),
+                    blockEditor: (edit.provenance.blocks || []).length > 0,
+                    yaml: renderers.pages && renderers.pages.yaml && absolute(renderers.pages.yaml),
+                    scripts: [...renderers.markdown ? renderers.markdown.scripts.map(absolute) : [],
+                        ...migration.framework.files.map(file => absolute(migration.framework.root + file)), absolute(migration.pageBoot)]
+                }).catch(() => null);
                 // Infusion boots the page's tree over its markup once the page has loaded - as a page booting itself does
                 if (document.readyState !== "complete") {
                     await new Promise(resolve => window.addEventListener("load", resolve, {once: true}));

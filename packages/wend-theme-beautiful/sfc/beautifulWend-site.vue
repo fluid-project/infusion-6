@@ -208,6 +208,10 @@ beautifulWend.urlize = function (text) {
     return text.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
 };
 
+// The formatter of month names for each language, made once - making one is costly, and toLocaleString makes one each
+// time it is called
+beautifulWend.monthFormats = new Map();
+
 /**
  * Format a date according to a Go reference-time layout such as "January 2, 2006" - Hugo's `.Date.Format`
  * Only the tokens used by this site's configuration are supported.
@@ -218,7 +222,12 @@ beautifulWend.urlize = function (text) {
  */
 beautifulWend.formatDate = function (isoDate, layout, lang) {
     const date = new Date(isoDate);
-    const month = date.toLocaleString(lang, {month: "long", timeZone: "UTC"});
+    let monthFormat = beautifulWend.monthFormats.get(lang);
+    if (!monthFormat) {
+        monthFormat = new Intl.DateTimeFormat(lang, {month: "long", timeZone: "UTC"});
+        beautifulWend.monthFormats.set(lang, monthFormat);
+    }
+    const month = monthFormat.format(date);
     return layout.replace("January", month).replace("2006", String(date.getUTCFullYear()))
         .replace("2", String(date.getUTCDate()));
 };

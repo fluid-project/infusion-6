@@ -1,6 +1,6 @@
 {
     "name": "@fluid-project/wend",
-    "version": "1.4.9",
+    "version": "1.4.10",
     "//publishConfig": "Published under the fluid-project scope - npm refuses the bare name \"wend\" as too like the names of existing packages",
     "publishConfig": {
         "access": "public"
@@ -10,6 +10,9 @@
     "bin": {
         "wend-build": "js/buildSite.js",
         "wend-fetch-bases": "js/fetchBases.js"
+    },
+    "scripts": {
+        "bundle-yaml": "node scripts/bundleYaml.mjs"
     },
     "license": "ISC",
     "repository": {
