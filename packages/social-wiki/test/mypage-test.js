@@ -24,6 +24,18 @@ const puppeteer = require("puppeteer");
 const mypage = {};
 
 /**
+ * Answer the page as social.wiki's Edit lens previewing it does, by sw-infusion-live-state - whereupon a page shown to its
+ * owner, signed in, is edited live
+ * @param {puppeteer.Frame} frame - The page's frame
+ * @param {Boolean} [unpublished] - Whether the lens says it holds edits of the page not yet published
+ * @return {Promise<Boolean>} Resolves `true` once the page is edited live, or `false` if it is not within a while
+ */
+mypage.answerAsLens = async function (frame, unpublished = false) {
+    await frame.evaluate(unpublished => window.dispatchEvent(new CustomEvent("sw-infusion-live-state", {detail: {unpublished}})), unpublished);
+    return smoke.waitFor(async () => (await mypage.readLayout(frame)).editing, 10000);
+};
+
+/**
  * Read the state of the layout in the page's frame
  * @param {puppeteer.Frame} frame - The frame
  * @return {Promise<Object>} What is rendered where
@@ -101,12 +113,15 @@ mypage.run = async function (options) {
             await mypage.runSource(frame);
             await mypage.runSFC(frame);
             await mypage.runCard(browser, baseUrl, frame, errors);
+            await mypage.runTurnoverBinding(frame, errors);
+            await mypage.runTrailingSpace(frame);
             await mypage.runDropPlacement(frame);
             await mypage.runStyles(frame);
             await mypage.runWidgetGestures(frame);
         }
         await mypage.runPublished(browser, baseUrl, errors);
         await mypage.runAdopt(browser, baseUrl, errors, hydrated);
+        await mypage.runSignIn(browser, baseUrl, errors, hydrated);
         if (options.screenshot) {
             await page.screenshot({path: options.screenshot, fullPage: true});
             console.log(`# screenshot written to ${options.screenshot}`);
@@ -188,9 +203,15 @@ mypage.runRebuild = async function (browser, baseUrl, frame, errors) {
 // The layout edited in place by its owner: a widget dragged from the palette into a column, the split set by the bar,
 // each written into the materials - and the page rebuilt, booted, holding them
 mypage.runEditing = async function (browser, baseUrl, frame, errors) {
-    const canEdit = await smoke.waitFor(() => frame.$(".edit-page"), 10000);
-    smoke.check(!!canEdit, "The owner is offered to edit the page");
-    await frame.click(".edit-page");
+    // Shown to its owner, signed in, with no Edit lens behind it - e.g. in social.wiki's View lens - the page is not edited,
+    // since nothing would keep its edits, nor does it offer to be
+    await smoke.waitFor(() => frame.evaluate(() => window.sw.profilePage.diagnose().isOwner === true), 10000);
+    const viewed = await mypage.readLayout(frame);
+    smoke.check(!viewed.editing && !(await frame.$(".edit-page")), "With no Edit lens behind it, the page is not edited live", viewed);
+    const answered = await mypage.answerAsLens(frame);
+    const banner = await frame.$eval(".editing-toolbar .live-note", note => note.textContent.trim()).catch(() => null);
+    smoke.check(answered && banner === "This Infusion page can be live edited now",
+        "Once an Edit lens answers it, the page is edited live by its owner, saying so beside Edit source", banner);
     const editing = await smoke.waitFor(async () => {
         const layout = await mypage.readLayout(frame);
         return layout.editing && layout.palette.length === 8 && layout.splitBar ? layout : null;
@@ -234,11 +255,6 @@ mypage.runEditing = async function (browser, baseUrl, frame, errors) {
     }, 3000);
     smoke.check(/^\d+(\.\d+)?%$/.test(split || ""), "The split set by the bar is written into the CSS rule holding it", split);
 
-    await frame.click(".done-profile");
-    const done = await smoke.waitFor(async () => !(await mypage.readLayout(frame)).editing, 3000);
-    const afterDone = await mypage.readLayout(frame);
-    smoke.check(done && !afterDone.splitBar && afterDone.right.length === 4, "Done ends editing, the bar gone, the layout kept", afterDone);
-
     // Publish - the page rebuilt from its materials as now edited, handed to the Edit lens previewing it, whose own
     // Publish dialog it opens. The note offering it is shown once the lens says it holds unpublished edits
     await frame.evaluate(() => {
@@ -249,13 +265,8 @@ mypage.runEditing = async function (browser, baseUrl, frame, errors) {
             window.swEmitted.push(name);
             return emit(name, payload);
         };
-        document.querySelector(".edit-page")?.click();
     });
-    const unheld = await smoke.waitFor(() => frame.$(".unheld-toolbar"), 3000);
-    smoke.check(!!unheld, "Edited live with no Edit lens behind it, the page warns that its edits are not kept there");
-    await frame.evaluate(() => window.dispatchEvent(new CustomEvent("sw-infusion-live-state", {detail: {unpublished: true}})));
-    const unheldGone = await smoke.waitFor(async () => !(await frame.$(".unheld-toolbar")), 3000);
-    smoke.check(unheldGone, "Once an Edit lens answers, the warning that edits are not kept goes");
+    await mypage.answerAsLens(frame, true);
     const note = await smoke.waitFor(() => frame.$(".unpublished-toolbar .publish-page"), 3000);
     smoke.check(!!note, "A note that the page has unpublished edits, with Publish, is shown once the lens says so");
     await frame.click(".publish-page");
@@ -263,9 +274,8 @@ mypage.runEditing = async function (browser, baseUrl, frame, errors) {
     smoke.check(!!text && /id="sw-right">[^<]*(<div[^<]*<\/div>\s*){3}<div fluid-layers="sw.widget.trust"/.test(text) && text.includes("flex-basis: " + split + ";"),
         "Publishing rebuilds the page as edited");
     const emitted = await frame.evaluate(() => window.swEmitted);
-    // Edit live, pressed whilst no lens has answered, first greets the lens again, in case its first greeting went unheard
-    smoke.check(emitted.join() === "sw-infusion-live-hello,sw-infusion-live-source,sw-infusion-live-publish",
-        "Edit live greets the lens again, should none have answered, and the page is handed to the lens, whose own Publish dialog it opens", emitted);
+    smoke.check(emitted.join() === "sw-infusion-live-source,sw-infusion-live-publish",
+        "The page is handed to the lens, whose own Publish dialog it opens", emitted);
     await frame.evaluate(() => window.dispatchEvent(new CustomEvent("sw-infusion-live-state", {detail: {unpublished: false}})));
     const gone = await smoke.waitFor(async () => !(await frame.$(".unpublished-toolbar")), 3000);
     smoke.check(gone, "The note goes once the lens says its edits are published");
@@ -308,7 +318,7 @@ mypage.typeSource = (frame, text) => frame.evaluate(value => {
 // added between widgets, and then edited in place
 mypage.runSource = async function (frame) {
     if (!(await mypage.readLayout(frame)).editing) {
-        await frame.click(".edit-page");
+        await mypage.answerAsLens(frame);
     }
     const closed = await mypage.readLayout(frame);
     smoke.check(!closed.docked && await frame.$eval(".sw-edit-panel", panel => getComputedStyle(panel).display === "none"),
@@ -430,7 +440,7 @@ mypage.runSource = async function (frame) {
 // its state kept - and written into the document, so that the page rebuilt holds it
 mypage.runSFC = async function (frame) {
     if (!(await mypage.readLayout(frame)).editing) {
-        await frame.click(".edit-page");
+        await mypage.answerAsLens(frame);
     }
     const tab = await smoke.waitFor(() => frame.$(".source-tab[data-material=\"sfc:sw.widget.friends\"]"), 3000);
     smoke.check(!!tab, "The source view offers each of the page's SFCs");
@@ -463,7 +473,7 @@ mypage.runSFC = async function (frame) {
 // written into its element's potentia in the column's markdown, and so held by the page rebuilt
 mypage.runCard = async function (browser, baseUrl, frame, errors) {
     if (!(await mypage.readLayout(frame)).editing) {
-        await frame.click(".edit-page");
+        await mypage.answerAsLens(frame);
     }
     await smoke.waitFor(() => frame.$(".palette-entry[data-layer=\"sw.widget.card\"]"), 3000);
     await frame.evaluate(() => {
@@ -499,7 +509,7 @@ mypage.runCard = async function (browser, baseUrl, frame, errors) {
     await new Promise(resolve => setTimeout(resolve, 1500));
     await frame.evaluate(() => {
         document.querySelector(".sw-left .user-card .card-body p").blur();
-        document.querySelector(".edit-page, .done-profile")?.focus();
+        document.querySelector(".edit-source")?.focus();
     });
     const saved = await smoke.waitFor(async () => {
         const layout = await mypage.readLayout(frame);
@@ -521,11 +531,111 @@ mypage.runCard = async function (browser, baseUrl, frame, errors) {
     await page.close();
 };
 
+// The blocks of a body rendered just as its component turns over are still marked, and editable. The block editor marks
+// them a frame after they render, when the component may be turning over and its members unavailable, so that reading
+// them throws - which once left the body rendered afresh with none of its blocks marked, and the widget not editable,
+// until the page was reloaded. The binding is driven here as the rendering drives it, with a component whose source
+// and renderer cannot be read, as a component turning over's cannot
+mypage.runTurnoverBinding = async function (frame, errors) {
+    const outcome = await frame.evaluate(() => new Promise(resolve => {
+        const container = document.querySelector(".sw-left .user-card .card-body");
+        const record = container && fluid.blockEditor.records.get(container);
+        if (!record) {
+            resolve({error: "no card body being edited"});
+        } else {
+            const that = record.that;
+            const turningOver = new Proxy(that, {
+                get: (target, key) => {
+                    if (key === "editSource" || key === "renderer") {
+                        throw new Error("Cannot read member " + key + " of a component turning over");
+                    } else {
+                        return target[key];
+                    }
+                }
+            });
+            // As the body is rendered afresh, its blocks unmarked
+            const paragraphs = [...container.querySelectorAll("p")];
+            paragraphs.forEach(p => ["data-fluid-block", "data-fluid-block-index", "contenteditable"].forEach(name => p.removeAttribute(name)));
+            let error = null;
+            const onError = event => {
+                error = event.message;
+            };
+            window.addEventListener("error", onError);
+            fluid.blockEditor.bind(turningOver, container, container.innerHTML, record.blocks, true, record.source, record.renderer);
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+                window.removeEventListener("error", onError);
+                record.that = that;
+                resolve({error, marks: paragraphs.map(p => p.getAttribute("data-fluid-block")),
+                    editable: paragraphs.map(p => p.getAttribute("contenteditable"))});
+            }));
+        }
+    }));
+    smoke.check(!outcome.error && outcome.marks.length > 0 && outcome.marks.every(mark => mark === "editable") &&
+        outcome.editable.every(value => value === "true"),
+    "Blocks rendered as their component turns over are marked editable, reading nothing from the component", outcome);
+    const unavailable = errors.filter(message => /Cannot read member (editSource|renderer)/.test(message));
+    smoke.check(unavailable.length === 0, "No block editor reads its component's source whilst it is unavailable", unavailable);
+};
+
+// A pause in typing just after a space keeps the space, and the caret. What is typed is committed a moment after the
+// typing stops, and the block rendered afresh from its markdown - which drops a space ending a block, so that the text
+// rendered once differed from that typed, the caret was not put back, and fell to the block's start
+mypage.runTrailingSpace = async function (frame) {
+    const selector = ".sw-left .user-card .card-body p";
+    await frame.evaluate(selector => {
+        const paragraph = document.querySelector(selector);
+        paragraph.focus();
+        const range = document.createRange();
+        range.selectNodeContents(paragraph);
+        range.collapse(false);
+        document.getSelection().removeAllRanges();
+        document.getSelection().addRange(range);
+    }, selector);
+    const keyboard = frame.page().keyboard;
+    await keyboard.type(" and then ");
+    // Longer than fluid.blockEditor.liveDelay, and the rendering which follows a commit
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    await keyboard.type("more");
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    const typed = await frame.evaluate(selector => {
+        const paragraph = document.querySelector(selector);
+        const selection = document.getSelection();
+        const before = document.createRange();
+        before.selectNodeContents(paragraph);
+        before.setEnd(selection.focusNode, selection.focusOffset);
+        return {text: paragraph.textContent.replace(/\u00a0/g, " "), caret: before.toString().length, length: paragraph.textContent.length};
+    }, selector);
+    smoke.check(typed.text.endsWith(" and then more") && typed.caret === typed.length,
+        "A pause in typing after a space keeps the space, and the caret where the typing left it", typed);
+    await frame.evaluate(selector => document.querySelector(selector).blur(), selector);
+};
+
+// Signing in is offered by the page itself whenever no one is signed in, whatever widgets it holds - not by the
+// guestbook's button alone, since social.wiki's editor asks each page it shows to sign in afresh, and a page may hold no
+// guestbook. Whilst someone is signed in, it is not offered
+mypage.runSignIn = async function (browser, baseUrl, errors, hydrated) {
+    const withoutGuestbook = hydrated.replace("<div fluid-layers=\"sw.widget.guestbook\" fluid-id=\"guestbook-1\"></div>", "");
+    const {page, frame} = await mypage.openText(browser, baseUrl, "/packages/social-wiki/pages/mypage-signed-out.html", withoutGuestbook,
+        errors, null, "");
+    const offered = frame && await smoke.waitFor(() => frame.evaluate(() => {
+        const button = document.querySelector(".sign-in-toolbar .sign-in");
+        return button ? {text: button.textContent.trim(), guestbook: !!document.querySelector(".login-button")} : null;
+    }), 15000);
+    smoke.check(offered?.text === "Log in" && !offered.guestbook,
+        "Signed out, a page with no guestbook offers to sign in", offered);
+    await page.close();
+    const signedIn = await mypage.openText(browser, baseUrl, "/packages/social-wiki/pages/mypage-signed-in.html", withoutGuestbook, errors);
+    const shown = signedIn.frame && await smoke.waitFor(() => signedIn.frame.evaluate(() =>
+        window.sw.profilePage.diagnose().isOwner === true ? {offered: !!document.querySelector(".sign-in-toolbar")} : null), 15000);
+    smoke.check(shown && !shown.offered, "Signed in, it does not offer to sign in", shown);
+    await signedIn.page.close();
+};
+
 // Where a widget dragged into a column lands - before a widget dragged over its top edge, after one dragged over its
 // bottom edge, in place of one dragged over its middle, and in the gap nearest one dragged between widgets
 mypage.runDropPlacement = async function (frame) {
     if (!(await mypage.readLayout(frame)).editing) {
-        await frame.click(".edit-page");
+        await mypage.answerAsLens(frame);
     }
     await smoke.waitFor(() => frame.$(".palette-entry[data-layer=\"sw.widget.message\"]"), 3000);
     // Drag the Message widget over a point of a widget of the right column, as a fraction of its height, reading the caret
@@ -660,7 +770,7 @@ mypage.runGripMove = async function (frame) {
 // An element which is not rich text styled from the bar shown over it, and the panel closed
 mypage.runStyles = async function (frame) {
     if (!(await mypage.readLayout(frame)).editing) {
-        await frame.click(".edit-page");
+        await mypage.answerAsLens(frame);
     }
     const heading = ".sw-right [fluid-id=\"friends-1\"] h2";
     await smoke.waitFor(() => frame.$(heading), 3000);
@@ -759,7 +869,7 @@ mypage.runStyles = async function (frame) {
 // The owner's name edited in the masthead; a widget copied and pasted onto another, and dragged out by its grip
 mypage.runWidgetGestures = async function (frame) {
     if (!(await mypage.readLayout(frame)).editing) {
-        await frame.click(".edit-page");
+        await mypage.answerAsLens(frame);
     }
     smoke.check(!(await frame.$(".adopt-page")), "The page's owner is not offered to adopt it");
     const input = await smoke.waitFor(() => frame.$(".masthead .page-name-input"), 3000);
@@ -1002,8 +1112,9 @@ mypage.runWidgetGestures = async function (frame) {
 mypage.runAdopt = async function (browser, baseUrl, errors, hydrated) {
     const {page, frame} = await mypage.openText(browser, baseUrl, "/packages/social-wiki/pages/mypage-visitor.html", hydrated, errors, null, "visitor");
     const offered = frame && await smoke.waitFor(() => frame.$(".adopt-page"), 10000);
-    const notEditable = frame && !(await frame.$(".edit-page"));
-    smoke.check(!!offered && notEditable, "A visitor signed in is offered to adopt the page, and not to edit it");
+    // Even with an Edit lens behind it, the page is not edited live by one who is not its owner
+    const editedByVisitor = frame && await mypage.answerAsLens(frame);
+    smoke.check(!!offered && !editedByVisitor, "A visitor signed in is offered to adopt the page, and not to edit it");
     await frame.evaluate(() => {
         window.navigate = to => {
             window.swNavigatedTo = to;
@@ -1027,19 +1138,24 @@ mypage.runAdopt = async function (browser, baseUrl, errors, hydrated) {
 // the network - and previewed with the host's overrides of its modules, as a host on the developer's machine names them
 mypage.runPublished = async function (browser, baseUrl, errors) {
     const cdn = "https://cdn.jsdelivr.net/gh/fluid-project/infusion-6@0.0.0-test/";
+    const packageCdn = "https://cdn.jsdelivr.net/gh/fluid-project/infusion-6@social-wiki-0.0.0-test/packages/social-wiki/";
+    const componentsCdn = "https://cdn.jsdelivr.net/gh/fluid-project/infusion-6@fluid-components-0.0.0-test/packages/fluid-components/";
     const markdownIt = "https://cdn.jsdelivr.net/npm/markdown-it@0.0.0-test/dist/markdown-it.min.js";
     const pageFile = path.join(harness.infusionRoot, mypage.pagePath);
     const standard = fs.readFileSync(pageFile, "utf8");
-    const published = await inlineSFCs(publishPage(standard, {cdn, markdownIt, owner: "did:local:b3duZXI"}),
+    const published = await inlineSFCs(publishPage(standard, {cdn, packageCdn, componentsCdn, markdownIt, owner: "did:local:b3duZXI"}),
         written => fs.promises.readFile(hydrate.resolve(written, path.dirname(pageFile)), "utf8"), {sfcs: false});
     const byModule = !/(src|href)="\/(src|packages|node_modules|socialwiki)\//.test(published) && !/<script[^>]*(data-sw-harness|data-sw-inline)/.test(published) &&
         published.includes("<fluid-import src=\"%social-wiki/sfc/sw-profilePage.vue\">") && published.includes(cdn + "src/framework/core/js/FluidBoot.js") &&
+        published.includes(`<fluid-module id="social-wiki" src="${packageCdn}"`) &&
+        published.includes(`<fluid-module id="fluid-components" src="${componentsCdn}"`) &&
         published.includes("<script type=\"application/json\" id=\"sw-owner\">\"did:local:b3duZXI\"</script>");
     smoke.check(byModule, "Published, the page names its modules at a CDN, and its SFCs by module");
     // The host, on this machine, overrides both modules with this checkout
     harness.serveText("/moduleOverrides.json5", JSON.stringify([
         {moduleName: "infusion-6", baseDir: baseUrl},
-        {moduleName: "social-wiki", baseDir: baseUrl + "packages/social-wiki/"}
+        {moduleName: "social-wiki", baseDir: baseUrl + "packages/social-wiki/"},
+        {moduleName: "fluid-components", baseDir: baseUrl + "packages/fluid-components/"}
     ]));
     const fromCdn = [];
     const prepare = async page => {
@@ -1053,7 +1169,9 @@ mypage.runPublished = async function (browser, baseUrl, errors) {
         page.on("request", request => {
             const url = request.url();
             const local = url.startsWith(cdn) ? path.join(harness.infusionRoot, url.substring(cdn.length)) :
-                url === markdownIt ? path.join(harness.infusionRoot, "node_modules/markdown-it/dist/markdown-it.min.js") : null;
+                url.startsWith(packageCdn) ? path.join(harness.infusionRoot, "packages/social-wiki", url.substring(packageCdn.length)) :
+                    url.startsWith(componentsCdn) ? path.join(harness.infusionRoot, "packages/fluid-components", url.substring(componentsCdn.length)) :
+                        url === markdownIt ? path.join(harness.infusionRoot, "node_modules/markdown-it/dist/markdown-it.min.js") : null;
             if (local) {
                 fromCdn.push(url);
                 request.respond({status: 200, contentType: "text/javascript; charset=utf-8", headers: {"Access-Control-Allow-Origin": "*"},
@@ -1071,13 +1189,13 @@ mypage.runPublished = async function (browser, baseUrl, errors) {
     const modules = frame && await frame.evaluate(() => Object.fromEntries(Object.entries(fluid.module.modules).map(([name, record]) => [name, record.url])));
     smoke.check(!!built, "Published, it boots and builds its layout", built);
     const checkout = baseUrl.replace(/\/$/, "");
-    smoke.check(modules && modules["infusion-6"] === checkout && modules["social-wiki"] === checkout + "/packages/social-wiki",
-        "Its modules are overridden by the host's checkouts", modules);
+    const overridden = modules && modules["infusion-6"] === checkout && modules["social-wiki"] === checkout + "/packages/social-wiki" &&
+        modules["fluid-components"] === checkout + "/packages/fluid-components";
+    smoke.check(overridden, "Its modules are overridden by the host's checkouts", modules);
     smoke.check(fromCdn.every(url => url === cdn + "src/framework/core/js/FluidBoot.js" || url === markdownIt),
         "Of its modules, only the bootstrap at the CDN is fetched, which hands over to the checkout's", fromCdn);
     // An SFC it imports, opened by a double click on its widget, and edited, becomes the page's own
-    await smoke.waitFor(() => frame.$(".edit-page"), 10000);
-    await frame.click(".edit-page");
+    await mypage.answerAsLens(frame);
     await smoke.waitFor(() => frame.$(".friends-card .section-heading"), 5000);
     await frame.$eval(".friends-card .section-heading", heading => heading.dispatchEvent(new MouseEvent("dblclick", {bubbles: true})));
     const opened = await smoke.waitFor(async () => {

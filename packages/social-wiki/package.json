@@ -1,7 +1,9 @@
 {
     "name": "@fluid-project/social-wiki",
     "version": "0.3.0",
-    "private": true,
+    "publishConfig": {
+        "access": "public"
+    },
     "description": "Pages of social.wiki rendered and edited live by Infusion 6 - a MyPage laid out by its owner from widgets, and hydrated for Graffiti as one document",
     "license": "(BSD-3-Clause OR ECL-2.0)",
     "repository": {
@@ -16,8 +18,10 @@
         "hydrate": "node js/hydrateForGraffiti.js pages/mypage.html",
         "test": "node test/mypage-test.js"
     },
+    "//cdnTagged": "A published page loads this package by path from jsDelivr's copy of this repository, at the tag social-wiki-<version> which a release makes beside @fluid-project/social-wiki@<version> - see scripts/releaseAssets.js cdnTagOf",
+    "cdnTagged": true,
     "peerDependencies": {
-        "infusion-6": ">=6.9.0"
+        "infusion-6": ">=6.10.0"
     },
     "dependencies": {
         "markdown-it": "14.3.3"

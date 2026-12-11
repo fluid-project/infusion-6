@@ -82,13 +82,24 @@ fQUnit.liveDocuments = new WeakMap();
 fQUnit.startedScripts = new WeakSet();
 
 /**
+ * Determine whether a script element holds a script a browser runs - one with no type, or a JavaScript one - rather than
+ * data held as its text, e.g. `<script type="text/markdown">` or `<script type="application/json">`
+ * @param {Element} script - The script element
+ * @return {Boolean} `true` if it is to be run
+ */
+fQUnit.isRunnableScript = function (script) {
+    const type = (script.getAttribute("type") || "").trim().toLowerCase();
+    return type === "" || /^(text|application)\/(x-)?(javascript|ecmascript)$/.test(type);
+};
+
+/**
  * Execute a script element in the context of its document, as a browser does when an inline script is connected.
  * Errors are reported through the window's "error" event, as a browser does, rather than thrown to the inserter.
  * @param {Element} script - The script element which has just been connected
  */
 fQUnit.executeConnectedScript = function (script) {
     const context = fQUnit.liveDocuments.get(script.ownerDocument);
-    if (context && !fQUnit.startedScripts.has(script) && !script.getAttribute("src") && script.isConnected) {
+    if (context && !fQUnit.startedScripts.has(script) && !script.getAttribute("src") && script.isConnected && fQUnit.isRunnableScript(script)) {
         fQUnit.startedScripts.add(script);
         const text = script.textContent;
         const match = text.match(/\/\/#\s*sourceURL=(.+)$/m);
@@ -221,7 +232,7 @@ fQUnit.isLoadableScript = function (src) {
  * @param {String} htmlPath - The absolute path of the HTML file
  */
 fQUnit.loadDocumentScripts = function (context, htmlPath) {
-    const scripts = [...context.document.querySelectorAll("script")];
+    const scripts = [...context.document.querySelectorAll("script")].filter(fQUnit.isRunnableScript);
     scripts.forEach(script => {
         const src = script.getAttribute("src");
         const runFile = file => {

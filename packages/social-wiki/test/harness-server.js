@@ -21,7 +21,7 @@ harness.socialwikiDist = path.resolve(harness.infusionRoot, "../socialwiki/dist"
 // Documents served from memory rather than from a file, by path - e.g. a page's text as it rebuilds itself, which a test
 // opens - see harness.serveText
 // The harness, as a host on this machine, names no checkouts in place of the modules a page loads - see
-// ../js/swDevHost.js. A test may serve a file of its own in place of this one
+// fluidBoot.hostOverridesUrl. A test may serve a file of its own in place of this one
 harness.texts = new Map([["/moduleOverrides.json5", "[]"]]);
 
 /**

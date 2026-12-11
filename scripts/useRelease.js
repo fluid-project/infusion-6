@@ -4,6 +4,8 @@
 // which the site's package.json names as a dependency is named instead by the URL of its tarball, attached to its
 // GitHub release (see releaseAssets.js), at the version of this checkout - e.g.
 //     "infusion-6": "https://github.com/fluid-project/infusion-6/releases/download/6.7.4/infusion-6-6.7.4.tgz"
+// A site depending on wend comes to depend on Infusion's components, @fluid-project/fluid-components, too, should it
+// not already - wend publishes them with the site, since they were released apart from Infusion.
 // Only the site's package.json is written: run `npm install` in the site afterwards, to fetch the tarballs and record
 // them in its lockfile. Each URL is checked first, so that a site is never pointed at a release not yet made.
 //
@@ -35,6 +37,13 @@ const main = async function () {
     const sitePackage = JSON.parse(fs.readFileSync(packagePath, "utf8"));
     const released = releaseAssets.packageDirs().map(releaseAssets.describe);
     const changes = [];
+    // wend publishes Infusion's components with the site, which are released apart from Infusion
+    const components = released.find(release => release.name === "@fluid-project/fluid-components");
+    const needsComponents = ["dependencies", "devDependencies"].some(field => sitePackage[field] && sitePackage[field]["@fluid-project/wend"] !== undefined) &&
+        !["dependencies", "devDependencies"].some(field => sitePackage[field] && sitePackage[field][components.name] !== undefined);
+    if (needsComponents) {
+        sitePackage.dependencies = {...sitePackage.dependencies, [components.name]: "added"};
+    }
     for (const field of ["dependencies", "devDependencies"]) {
         for (const release of released) {
             const current = sitePackage[field] && sitePackage[field][release.name];

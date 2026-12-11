@@ -51,7 +51,7 @@ Linting of Infusion 6 JavaScript and Single File Components, for CodeMirror 6 an
   `fluidSfc`), the linter (`fluidLinter`), and `fluidEditor`, which makes an editor of either.
 - **The bundle:** `npm run build` regenerates the parser from the grammar, and bundles `src/codemirror.js` with
   CodeMirror as the browser global `fluid.codemirror6`, into Infusion's `src/lib/fluid-lint/fluid-lint.js`.
-  [`fluid.liveExample`](../../src/components/sfc/fluid-liveExample.vue) loads that bundle; it is the live example of
+  [`fluid.liveExample`](../fluid-components/sfc/fluid-liveExample.vue) loads that bundle; it is the live example of
   Infusion's documentation.
 - **Tests:** `npm test` runs [`test/lintTests.js`](test/lintTests.js). The live example's own tests are in
   `tests/framework-tests/components/html/LiveExampleTests.html`.

@@ -6,6 +6,7 @@
     "license": "(BSD-3-Clause OR ECL-2.0)",
     "dependencies": {
         "infusion-6": "*",
+        "@fluid-project/fluid-components": "*",
         "@fluid-project/wend": "*",
         "@fluid-project/wend-theme-beautiful": "*"
     }

@@ -3,7 +3,7 @@
 // Brings the projects which depend on this repository's released packages up to the versions of this checkout - for
 // each, in turn:
 //  1. Fetches, and fast-forwards its branch to its upstream
-//  2. Points its package.json at the released tarballs of Infusion, wend and wend-theme-beautiful - see useRelease.js,
+//  2. Points its package.json at the released tarballs of Infusion, its components, wend and wend-theme-beautiful - see useRelease.js,
 //     which first checks that each is released
 //  3. Runs `npm install`, recording the tarballs in its lockfile
 //  4. Commits package.json and package-lock.json alone - any other change in its working tree is left as it is - and
@@ -60,7 +60,8 @@ const read = (dir, command, commandArgs) => execFileSync(command, commandArgs, {
  * @return {String} The commit's message, e.g. "Update to Infusion 6.7.22 and wend 1.4.8"
  */
 const commitMessage = function (before, after) {
-    const labels = {"infusion-6": "Infusion", "@fluid-project/wend": "wend", "@fluid-project/wend-theme-beautiful": "wend-theme-beautiful"};
+    const labels = {"infusion-6": "Infusion", "@fluid-project/wend": "wend", "@fluid-project/wend-theme-beautiful": "wend-theme-beautiful",
+        "@fluid-project/fluid-components": "fluid-components"};
     const updated = releaseAssets.packageDirs().map(releaseAssets.describe).filter(release =>
         ["dependencies", "devDependencies"].some(field => after[field] && after[field][release.name] !== undefined &&
             (before[field] || {})[release.name] !== after[field][release.name]))

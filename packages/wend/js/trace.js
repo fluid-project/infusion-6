@@ -579,14 +579,20 @@ wend.trace.publishModule = function (sourceDir, files, outDir, prefix, resolve =
 // content refers to, e.g. the reactivity post's live demos, and those an editing client boots when it migrates a page
 wend.trace.infusionDir = "js/infusion-6/";
 
+// The directory of the published site holding the one copy of Infusion's components which its pages use - the package
+// @fluid-project/fluid-components, released apart from Infusion - declared to a page as the module `fluid-components`
+wend.trace.componentsDir = "js/fluid-components/";
+
 /**
- * List the files of Infusion to which the site refers - its content, as `/js/infusion-6/<path within Infusion>`, and its
- * SFCs, as that or as `%infusion-6/<path within Infusion>`
- * @return {String[]} The paths within Infusion, sorted
+ * List the files of a module published with the site to which the site refers - its content, as `/<published
+ * directory><path within the module>`, and its SFCs, as that or as `%<module id>/<path within the module>`
+ * @param {String} publishedDir - The directory of the published site holding the module, e.g. "js/infusion-6/"
+ * @param {String} moduleId - The module's id, e.g. "infusion-6"
+ * @return {String[]} The paths within the module, sorted
  */
-wend.trace.infusionReferences = function () {
-    const escaped = wend.trace.infusionDir.replace(/[/.-]/g, "\\$&");
-    const pattern = new RegExp("(?:/" + escaped + "|%infusion-6/)([^\"'\\s)<>?#]+)", "g");
+wend.trace.moduleReferences = function (publishedDir, moduleId) {
+    const escaped = publishedDir.replace(/[/.-]/g, "\\$&");
+    const pattern = new RegExp("(?:/" + escaped + "|%" + moduleId + "/)([^\"'\\s)<>?#]+)", "g");
     const found = new Set();
     const scan = (dir, suffix) => siteModel.listFiles(dir).filter(file => file.endsWith(suffix)).forEach(file => {
         const text = fs.readFileSync(path.join(dir, file), "utf8");
@@ -602,48 +608,68 @@ wend.trace.infusionReferences = function () {
     return [...found].sort();
 };
 
+/**
+ * List the files of Infusion to which the site refers - see moduleReferences
+ * @return {String[]} The paths within Infusion, sorted
+ */
+wend.trace.infusionReferences = () => wend.trace.moduleReferences(wend.trace.infusionDir, "infusion-6");
+
+/**
+ * List the files of Infusion's components to which the site refers, e.g. a live example imported by its host document
+ * - see moduleReferences
+ * @return {String[]} The paths within the components, sorted
+ */
+wend.trace.componentReferences = () => wend.trace.moduleReferences(wend.trace.componentsDir, "fluid-components");
+
 // Infusion's components which an editing client, e.g. the "Edit in Infusion" extension, loads into a page from the
-// site's own copy of Infusion - the resize bar setting off its panel, the picker of its widgets, and Infusion's static editing: the mixin making a
+// site's own copy of them, by their paths within @fluid-project/fluid-components - the resize bar setting off its panel, the picker of its widgets, and Infusion's static editing: the mixin making a
 // block editable, the block editor, its serialiser of markdown, its reader of widgets dropped as ZIP files, the editing
 // panel, its logic and its source view, its "Ask me anything" panel, and the bundle of CodeMirror 6 which the source
-// view uses - published whether or not content refers to them
+// view uses, held by Infusion - see editingInfusionFiles. Published whether or not content refers to them
 wend.trace.editingFiles = [
-    "src/components/sfc/fluid-resizeBar.vue",
-    "src/components/sfc/fluid-layerPicker.vue",
-    "src/components/staticEditing/js/fluid-withEditing.js",
-    "src/components/staticEditing/js/fluid-markdownSerializer.js",
-    "src/components/staticEditing/js/fluid-zip.js",
-    "src/components/staticEditing/sfc/fluid-blockEditor.vue",
-    "src/components/staticEditing/js/fluid-staticEditing.js",
-    "src/components/staticEditing/sfc/fluid-staticEditor.vue",
-    "src/components/staticEditing/sfc/fluid-sourceView.vue",
-    "src/components/staticEditing/sfc/fluid-editAskAnything.vue",
-    "src/components/staticEditing/images/edit-in-infusion-48.png",
-    "src/components/askAnything/fluid-askAnything.vue",
-    "src/components/askAnything/fluid-askAnythingEntry.vue",
-    "src/components/askAnything/fluid-markdownBlock.vue",
-    "src/components/askAnything/fluid-ai.js",
-    "src/components/askAnything/fluid-ai-arena.js",
+    "sfc/fluid-resizeBar.vue",
+    "sfc/fluid-layerPicker.vue",
+    "staticEditing/js/fluid-withEditing.js",
+    "staticEditing/js/fluid-markdownSerializer.js",
+    "staticEditing/js/fluid-zip.js",
+    "staticEditing/sfc/fluid-blockEditor.vue",
+    "staticEditing/js/fluid-staticEditing.js",
+    "staticEditing/sfc/fluid-staticEditor.vue",
+    "staticEditing/sfc/fluid-sourceView.vue",
+    "staticEditing/sfc/fluid-editAskAnything.vue",
+    "staticEditing/images/edit-in-infusion-48.png",
+    "askAnything/fluid-askAnything.vue",
+    "askAnything/fluid-askAnythingEntry.vue",
+    "askAnything/fluid-markdownBlock.vue",
+    "askAnything/fluid-ai.js",
+    "askAnything/fluid-ai-arena.js",
+    "tooltip/fluid-tooltip.vue"
+];
+
+// The files of Infusion itself which the components of editingFiles load, by `%infusion-6/...` - the rendering of
+// markdown in the "Ask me anything" panel, the positioning of tooltips, and the bundle of CodeMirror 6
+wend.trace.editingInfusionFiles = [
     "src/lib/snarkdown/snarkdown.umd.js",
     "src/lib/popper/popper-lite.min.js",
-    "src/components/tooltip/fluid-tooltip.vue",
     "src/lib/fluid-lint/fluid-lint.js"
 ];
 
 /**
- * Publish the site's one copy of Infusion, at `js/infusion-6/` - the files a page loads to boot Infusion, and every
- * file of Infusion to which content refers - each at its path within the Infusion which built the site, so that a page
- * always runs the Infusion it was built with. Files published by an earlier build which neither names are removed
+ * Publish the site's one copy of a module of Infusion's, e.g. Infusion itself at `js/infusion-6/` - the files a page
+ * loads to boot Infusion, and every file of Infusion to which content refers - each at its path within the module which
+ * built the site, so that a page always runs what it was built with. Files published by an earlier build which are not
+ * named are removed
  * @param {String} outDir - The publish directory
- * @param {String} infusionDir - The directory of the Infusion which built the site
- * @param {String[]} files - The paths within Infusion of the files to be published
+ * @param {String} sourceDir - The directory of the module which built the site
+ * @param {String[]} files - The paths within the module of the files to be published
+ * @param {String} [publishedDir] - The directory of the published site to hold them, by default `infusionDir`
  * @return {String} The path of the directory, relative to `outDir`, ending in "/"
  */
-wend.trace.publishInfusion = function (outDir, infusionDir, files) {
-    const targetDir = path.join(outDir, wend.trace.infusionDir);
-    const missing = files.filter(file => !fs.existsSync(path.join(infusionDir, file)));
+wend.trace.publishInfusion = function (outDir, sourceDir, files, publishedDir = wend.trace.infusionDir) {
+    const targetDir = path.join(outDir, publishedDir);
+    const missing = files.filter(file => !fs.existsSync(path.join(sourceDir, file)));
     if (missing.length > 0) {
-        throw new Error("Content refers to files absent from Infusion at " + infusionDir + ": " + missing.join(", "));
+        throw new Error("Content refers to files absent from " + sourceDir + ": " + missing.join(", "));
     }
     if (fs.existsSync(targetDir)) {
         const keep = new Set(files.map(file => path.join(targetDir, file)));
@@ -653,9 +679,9 @@ wend.trace.publishInfusion = function (outDir, infusionDir, files) {
     files.forEach(file => {
         const target = path.join(targetDir, file);
         fs.mkdirSync(path.dirname(target), {recursive: true});
-        fs.copyFileSync(path.join(infusionDir, file), target);
+        fs.copyFileSync(path.join(sourceDir, file), target);
     });
-    return wend.trace.infusionDir;
+    return publishedDir;
 };
 
 // The directory, beneath the site's static files, of the SFCs of widgets which content may hold - e.g. one inserted
@@ -739,12 +765,15 @@ wend.trace.widgetFiles = function () {
  * @param {String} infusionDir - The directory of the Infusion which built the site
  * @param {Object} bootRecord - Infusion's record of how a page boots it, `fluid.bootRecord` - its `bootPath`, the path
  * of FluidBoot.js, and `files`, the files FluidBoot.js loads, in order, all relative to `infusionDir`
+ * @param {String} componentsDir - The directory of Infusion's components, @fluid-project/fluid-components, which built
+ * the site
  * @return {Object} The record of the published material, relative to the root of the site - `framework`, the root of
- * Infusion and its files; `modules`, the root and files of each module's SFCs, by module id; `siteImports`, the SFCs the
+ * Infusion and its files; `modules`, the root and files of each module's SFCs, by module id, Infusion's components
+ * among them as `fluid-components`; `siteImports`, the SFCs the
  * host document imports, `{module, file}` each; `widgetImports`, the SFCs of widgets in static/sfc; and `pageBoot`,
  * the script booting a page's tree
  */
-wend.trace.publishMigration = function (siteDir, outDir, infusionDir, bootRecord) {
+wend.trace.publishMigration = function (siteDir, outDir, infusionDir, bootRecord, componentsDir) {
     // Each module's SFCs, and the files beside them to which they refer, e.g. a shortcode's widget library - with the
     // site's forks in place of the module's own files, so that a page imports what the site renders with
     const modules = Object.fromEntries(Object.entries(wendSite.modules).map(([id, dir]) => {
@@ -754,6 +783,10 @@ wend.trace.publishMigration = function (siteDir, outDir, infusionDir, bootRecord
         const root = wend.trace.publishModule(dir, files, outDir, "wend-" + id, file => wendSite.effectiveFile(id, file));
         return [id, {root, files}];
     }));
+    // Infusion's components - those an editing client loads, and those content refers to - declared to a page as a
+    // module, so that an editing client finds them as `fluid-components` among the page's modules
+    const componentFiles = [...new Set([...wend.trace.editingFiles, ...wend.trace.componentReferences()])].sort();
+    modules["fluid-components"] = {root: wend.trace.publishInfusion(outDir, componentsDir, componentFiles, wend.trace.componentsDir), files: componentFiles};
     const infusionFiles = bootRecord.files;
     // The SFCs the site's host document imports - all those a page's whole component tree may use - by module
     const siteImports = [...fs.readFileSync(wendSite.host, "utf8").matchAll(/<fluid-import src="%([\w-]+)\/([^"]+)"/g)]
@@ -766,7 +799,7 @@ wend.trace.publishMigration = function (siteDir, outDir, infusionDir, bootRecord
         // The same copy as content refers to, and pages booting Infusion load, so that a page which has booted it, e.g.
         // for a live island, is recognised as running this Infusion - see bridge.js in the "Edit in Infusion" extension
         framework: {root: wend.trace.publishInfusion(outDir, infusionDir,
-            [...new Set([bootRecord.bootPath, ...infusionFiles, ...wend.trace.infusionReferences(), ...wend.trace.editingFiles])].sort()),
+            [...new Set([bootRecord.bootPath, ...infusionFiles, ...wend.trace.infusionReferences(), ...wend.trace.editingInfusionFiles])].sort()),
         files: infusionFiles, bootPath: bootRecord.bootPath},
         // The script booting a page's whole component tree, published with wend's SFCs - see pageBoot.js
         pageBoot: modules.wend.root + wend.trace.pageBootFile

@@ -48,6 +48,10 @@ const buildIndex = {
         src: "src",
         dest: "docs/src"
     }, {
+        // Infusion's components, released apart from it, which the demos load from beside it
+        src: "packages/fluid-components",
+        dest: "docs/packages/fluid-components"
+    }, {
         src: "tests",
         dest: "docs/tests"
     }, {

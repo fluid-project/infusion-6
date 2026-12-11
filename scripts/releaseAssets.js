@@ -51,6 +51,18 @@ releaseAssets.tagOf = function (dir, pkg) {
 };
 
 /**
+ * The further tag naming a release of a package which a CDN serves by path from this repository, should its
+ * package.json declare `cdnTagged` - its unscoped name and version joined by a hyphen, e.g. "social-wiki-0.3.0", since
+ * jsDelivr's URLs of a repository at a ref, `https://cdn.jsdelivr.net/gh/<repo>@<ref>/`, take no ref holding a slash, as
+ * a scoped package's tag does. It names the same commit as the package's tag - see tagOf
+ * @param {Object} pkg - Its package.json
+ * @return {String|null} The tag, or null if the package declares none
+ */
+releaseAssets.cdnTagOf = function (pkg) {
+    return pkg.cdnTagged ? pkg.name.replace(/^@[^/]*\//, "") + "-" + pkg.version : null;
+};
+
+/**
  * The name of the tarball `npm pack` makes of a package, e.g. "fluid-project-wend-1.1.0.tgz"
  * @param {Object} pkg - Its package.json
  * @return {String} The file's name

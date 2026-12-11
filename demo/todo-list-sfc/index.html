@@ -31,7 +31,8 @@
     <fluid-import src="%todoApp/sfc/fluid-demos-todoItem.vue" fluid-hydrated="%todoApp"></fluid-import>
 
     <!-- Add this module, import and instance to make the app editable -->
-    <fluid-module id="fluid-edit" src="../../src/framework/edit"></fluid-module>
+    <fluid-module id="fluid-components" src="../../packages/fluid-components/"></fluid-module>
+    <fluid-module id="fluid-edit" src="../../packages/fluid-components/edit/"></fluid-module>
 
     <fluid-import src="%fluid-edit/sfc/fluid-edit.vue"></fluid-import>
     <div fluid-layers="fluid.edit"></div>

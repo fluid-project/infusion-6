@@ -4,8 +4,9 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>MyPage</title>
-    <!-- The page's own build - first of its scripts, so that it notes what is parsed before anything renders -->
-    <script src="../js/swPage.js" data-sw-inline=""></script>
+    <!-- WHOSE PAGE THIS IS - the account whose profile, friends, guestbook and mixtapes it shows, and who alone may edit
+         it live: their DID, as a JSON string. To make a copy of this page your own, put your DID here -->
+    <script type="application/json" id="sw-owner">"did:local:b3duZXI"</script>
     <!-- An Infusion rendering of a social.wiki "mypage", laid out by its owner from widgets - see ../README.md. Its header
          and two columns are markdown, held in the materials below, holding widgets as islands and free markdown between
          them. Whilst the page is edited live, they are edited in place by Infusion's block editor, a widget is dragged into
@@ -14,14 +15,17 @@
 
          This is the page's standard representation. Infusion is booted by FluidBoot.js, which loads the page's further
          scripts named by their modules, %infusion-6 and %social-wiki, and its SFCs are imported by <fluid-import> through
-         the same modules. ../js/hydrateForGraffiti.js writes the forms in which it is published - see ../README.md: with
-         --publish, its modules named at a CDN, and its scripts marked data-sw-inline inlined; by default, also with each
-         SFC inlined as a <fluid-sfc>. Wherever it runs, a host on the developer's own machine may override its modules
-         with checkouts - see ../js/swDevHost.js.
+         the same modules. Marked data-fluid-self-document, the page rebuilds its own text from its materials - see
+         Infusion's FluidSelfDocument.js, and ../js/swPage.js. Marked data-fluid-dev-host, a host on the developer's own
+         machine may override its modules with checkouts - see fluidBoot.hostOverridesUrl. ../js/hydrateForGraffiti.js
+         writes the forms in which it is published - see ../README.md: with --publish, its modules named at a CDN; by
+         default, also with each SFC inlined as a <fluid-sfc>. Publishing removes comments such as this one.
 
          HARNESS ONLY: served by ../test/harness-server.js, the kernel is the test kernel, init-test.js, and Infusion is
          loaded from this checkout. At the top level the kernel serialises this document and runs the copy in a frame - see
-         a-scratch/social.wiki/workplan.md §5.1 - so that Infusion's boot is suppressed here, and paths are made absolute -->
+         a-scratch/social.wiki/workplan.md §5.1 - so that Infusion's boot is suppressed here, and paths are made absolute.
+         The owner above is the local actor whose handle is "owner", as GraffitiLocal names actors - see
+         ../js/hydrateForGraffiti.js --owner -->
     <script src="/socialwiki/init-test.js" data-sw-kernel=""></script>
     <script data-sw-harness="">
         "use strict";
@@ -35,10 +39,11 @@
             }, {once: true});
         }
     </script>
-    <!-- WHOSE PAGE THIS IS - the account whose profile, friends, guestbook and mixtapes it shows, and who alone may edit
-         it live: their DID, as a JSON string. To make a copy of this page your own, put your DID here. HARNESS ONLY: the
-         local actor whose handle is "owner", as GraffitiLocal names actors - see ../js/hydrateForGraffiti.js --owner -->
-    <script type="application/json" id="sw-owner">"did:local:b3duZXI"</script>
+    <fluid-module id="social-wiki" src="/packages/social-wiki/"></fluid-module>
+    <fluid-module id="fluid-components" src="/packages/fluid-components/"></fluid-module>
+    <script src="/node_modules/markdown-it/dist/markdown-it.min.js" data-sw-markdown-it=""></script>
+    <script src="/src/framework/core/js/FluidBoot.js" data-fluid-dev-mode="" data-fluid-dev-host="" data-fluid-self-document=""
+            data-fluid-scripts="%social-wiki/js/swPage.js %social-wiki/js/sw-graffiti.js %social-wiki/js/sw-markdown.js src/lib/fluid-lint/fluid-lint.js %fluid-components/staticEditing/js/fluid-markdownSerializer.js %fluid-components/staticEditing/js/fluid-withEditing.js"></script>
     <style id="sw-split">
         .sw-columns > .sw-left { flex-basis: 16rem; }
     </style>
@@ -61,15 +66,9 @@ building a web held in common
 
 <div fluid-layers="sw.widget.guestbook" fluid-id="guestbook-1"></div>
     </script>
-    <fluid-module id="social-wiki" src="/packages/social-wiki/"></fluid-module>
-    <script src="/node_modules/markdown-it/dist/markdown-it.min.js" data-sw-markdown-it=""></script>
-    <!-- Names the overrides of a host on the developer's own machine, before Infusion is booted -->
-    <script src="../js/swDevHost.js" data-sw-inline=""></script>
-    <script src="/src/framework/core/js/FluidBoot.js" data-fluid-dev-mode=""
-            data-fluid-scripts="%social-wiki/js/sw-graffiti.js %social-wiki/js/sw-markdown.js src/lib/fluid-lint/fluid-lint.js src/components/staticEditing/js/fluid-markdownSerializer.js src/components/staticEditing/js/fluid-withEditing.js"></script>
-    <fluid-import src="%infusion-6/src/components/staticEditing/sfc/fluid-blockEditor.vue"></fluid-import>
-    <fluid-import src="%infusion-6/src/components/staticEditing/sfc/fluid-sourceView.vue"></fluid-import>
-    <fluid-import src="%infusion-6/src/components/sfc/fluid-resizeBar.vue"></fluid-import>
+    <fluid-import src="%fluid-components/staticEditing/sfc/fluid-blockEditor.vue"></fluid-import>
+    <fluid-import src="%fluid-components/staticEditing/sfc/fluid-sourceView.vue"></fluid-import>
+    <fluid-import src="%fluid-components/sfc/fluid-resizeBar.vue"></fluid-import>
     <fluid-import src="%social-wiki/sfc/sw-profilePage-editPanel.vue"></fluid-import>
     <fluid-import src="%social-wiki/sfc/sw-profilePage-entry.vue"></fluid-import>
     <fluid-import src="%social-wiki/sfc/sw-profilePage-friend.vue"></fluid-import>

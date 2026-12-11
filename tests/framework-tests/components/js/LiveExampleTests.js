@@ -8,7 +8,7 @@ QUnit.module("fluid.liveExample Tests");
 
 QUnit.config.reorder = false;
 
-fluid.tests.liveExample.url = new URL("../../../../src/components/sfc/fluid-liveExample.vue", document.location.href).href;
+fluid.tests.liveExample.url = new URL("../../../../packages/fluid-components/sfc/fluid-liveExample.vue", document.location.href).href;
 
 // The example's editor is CodeMirror 6, which runs in a browser - not in node's linkedom, where these tests are skipped
 fluid.tests.liveExample.inBrowser = typeof navigator !== "undefined" && /Chrome|Firefox|Safari/.test(navigator.userAgent || "");

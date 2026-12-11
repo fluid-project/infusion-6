@@ -2827,7 +2827,25 @@ const fluidViewScope = function (fluid) {
         return fluid.isSignal(ref) ? ref.$source : ref;
     };
 
-    fluid.editorRootRef = null;
+    // The reference to the filtering of templates, resolved once - see fluid.templateFilter
+    fluid.templateFilterRef = null;
+
+    /**
+     * A layer borne by a component which filters the vTree of every template as it is activated, whilst its `filtering`
+     * is true, by its method `filterTemplate` - e.g. the in-browser editor, marking up what may be edited in place whilst
+     * it edits the page itself. The framework knows of such a component by this layer alone, resolving
+     * `{fluid.templateFilter}` from each template's scope - see fluid.activateTemplate
+     */
+    fluid.def("fluid.templateFilter", {
+        $layers: "fluid.component",
+        // Whether templates are filtered
+        filtering: false,
+        // Filter the vTree of a template as it is activated - called with the vTree and the component rendering it,
+        // returning the vTree filtered
+        filterTemplate: "$method:fluid.identity({0})",
+        // Not "framework", whose layers place their components in scope under no name of theirs
+        $variety: "frameworkAux"
+    });
 
     fluid.effVTree = function (vTree, elideParent) {
         return elideParent ? (vTree.children[0] || vTree) : vTree;
@@ -3474,9 +3492,10 @@ const fluidViewScope = function (fluid) {
         const shadow = scope[$m];
         const selfShadow = self[$m];
         const viewShadow = view[$m];
-        // Awful hack to get around surplus notification problem for now
-        const selfEditingRef = fluid.editorRootRef || (fluid.editorRootRef = fluid.fetchContextReference("{fluid.editorRoot}.selfEditing", shadow));
-        const selfEditing = fluid.deSignal(selfEditingRef);
+        // Awful hack to get around surplus notification problem for now - the reference is resolved once, from the first
+        // template activated
+        const filteringRef = fluid.templateFilterRef || (fluid.templateFilterRef = fluid.fetchContextReference("{fluid.templateFilter}.filtering", shadow));
+        const filtering = fluid.deSignal(filteringRef);
 
         // Add dependency on turnover since will affect partial template contingent, etc.
         shadow.flatMerged.get();
@@ -3811,7 +3830,7 @@ const fluidViewScope = function (fluid) {
             // Currently returns its argument, but historical "tag-singularity" branch did funky stuff folding "virtual virtual DOM nodes" together
             const activatedTree = activateTemplate(compositedTree);
 
-            const filteredTree = !fluid.isUnavailable(selfEditing) && selfEditing ? selfEditingRef.get().site.shadow.that.filterForSelfEditing(activatedTree, self) : activatedTree;
+            const filteredTree = !fluid.isUnavailable(filtering) && filtering ? filteringRef.get().site.shadow.that.filterTemplate(activatedTree, self) : activatedTree;
 
             fluid.bindContainer(templateEffects, filteredTree, self, view);
             togo = filteredTree;
@@ -4152,6 +4171,8 @@ const fluidViewScope = function (fluid) {
      */
     fluid.placeChildNodes = function (element, vchildren, nodes) {
         const placed = new Set(nodes.filter(node => node));
+        // The canonizer of the view rendering into the element, should it declare one - see `canonizer` of fluid.viewComponent
+        const canonizer = element.flCanonizer;
         let cursor = element.firstChild;
         vchildren.forEach((vchild, i) => {
             let node = nodes[i];
@@ -4169,8 +4190,72 @@ const fluidViewScope = function (fluid) {
                 element.insertBefore(node, cursor);
             }
             cursor = node.nextSibling;
-            fluid.patchChildren(vchild, node);
+            if (nodes[i] && canonizer && fluid.isKeptAsItStands(canonizer, node, vchild)) {
+                fluid.adoptAsRendered(node);
+            } else {
+                fluid.patchChildren(vchild, node);
+            }
         });
+    };
+
+    /**
+     * Determine whether a node reused for a vnode is to be kept as it stands rather than patched - whether its parent's
+     * canonizer finds it equivalent to what the vnode renders, and the vnode binds nothing which patching would attach.
+     * The rendering is then taken to hold already, up to the equivalence - a quotient lens's GetPut law: content which
+     * an editor reads from a node, e.g. the markdown of a paragraph typed in place, rendered back onto it, leaves it
+     * alone, with whatever the content cannot hold, e.g. the caret, or a space just typed. See
+     * a-scratch/reports/lenses-and-the-lossy-complement.md
+     * @param {Function} canonizer - Renders a node canonically, as a String, for comparison
+     * @param {Node} node - The node as it stands
+     * @param {VNode} vnode - The vnode it is reused for
+     * @return {Boolean} `true` if it is to be kept as it stands
+     */
+    fluid.isKeptAsItStands = function (canonizer, node, vnode) {
+        return node.nodeType === 1 && fluid.isInertVNode(vnode) &&
+            canonizer(node) === canonizer(fluid.detachedNodeFromVNode(node.ownerDocument, vnode));
+    };
+
+    /**
+     * Adopt a node kept as it stands, and all within it, as the rendering's own, since it is equivalent to what the
+     * rendering would write - so that a later rendering reuses its nodes, and those who hold the rendered markup to what
+     * the rendering made, e.g. fluid.blockEditor.sweepUnrendered, take them for its own, though the user or an editor
+     * made them, e.g. the element wrapping a word made bold
+     * @param {Node} node - The node kept
+     */
+    fluid.adoptAsRendered = function (node) {
+        node.flOwned = true;
+        if (node.nodeType === 1) {
+            node.flPatched = true;
+            [...node.childNodes].filter(child => !fluid.isForeignFrameworkNode(child)).forEach(fluid.adoptAsRendered);
+        }
+    };
+
+    /**
+     * Determine whether a vnode, and all beneath it, binds nothing - no element, island, interpolated text or attribute,
+     * or slot - so that leaving it unpatched loses nothing but the writing of its markup
+     * @param {VNode|String} vnode - The vnode
+     * @return {Boolean} `true` if it binds nothing
+     */
+    fluid.isInertVNode = function (vnode) {
+        return typeof(vnode) === "string" || !vnode.elementSignal && !vnode.isIsland && !vnode.fragmentOf && !vnode.isTemplateSlot &&
+            !fluid.isSignal(vnode.text) && !vnode.boundAttrs &&
+            Object.values(vnode.attrs || {}).every(value => typeof(value) === "string") &&
+            (vnode.children || []).every(fluid.isInertVNode);
+    };
+
+    /**
+     * Create the markup an inert vnode renders, detached from the document, for comparison
+     * @param {Document} dokkument - The document to create it in
+     * @param {VNode|String} vnode - The vnode, which binds nothing - see fluid.isInertVNode
+     * @return {Node} The node
+     */
+    fluid.detachedNodeFromVNode = function (dokkument, vnode) {
+        const node = fluid.nodeFromVNode(dokkument, vnode);
+        if (typeof(vnode) !== "string" && vnode.text === undefined) {
+            Object.entries(vnode.attrs || {}).forEach(([name, value]) => node.setAttribute(name, value));
+            (vnode.children || []).forEach(child => node.appendChild(fluid.detachedNodeFromVNode(dokkument, child)));
+        }
+        return node;
     };
 
     // Helpful comparison: https://lazamar.github.io/virtual-dom/#applying-a-diff
@@ -4242,9 +4327,13 @@ const fluidViewScope = function (fluid) {
      * @param {ComponentComputer} self - The view component which is rendering
      * @param {HTMLElement} container - The target DOM element where the virtual tree should be rendered.
      * @param {VNode} vTree - The virtual node representing the desired DOM structure.
+     * @param {String|null} [canonizer] - The global name of the view's canonizer, if any - see `canonizer` of
+     * fluid.viewComponent
      */
-    fluid.renderView = function (self, container, vTree) {
+    fluid.renderView = function (self, container, vTree, canonizer) {
         fluid.allocateDomId(container);
+        // Read by fluid.placeChildNodes as the container's children are placed
+        container.flCanonizer = canonizer ? fluid.getGlobalValue(canonizer) : undefined;
         fluid.subscribeOutputDocumentInjections(self, container.ownerDocument);
         // console.log(`renderView beginning for ${self[$m].path} with vTree ${vTree._id} container `, container.flDomId);
         // A template whose root is a <fluid-fragment> slot, e.g. one rendering a list into the container with no element
@@ -4334,7 +4423,13 @@ const fluidViewScope = function (fluid) {
         // example, once the $if of a conditional component has become false, and only its parent's template record remains
         templateTree: "$compute:fluid.placeholderTree({self}.parentTemplate)",
         vTree: "$compute:fluid.activateTemplate({self}.templateTree, {$parent}, {self})",
-        renderView: "$effect:fluid.renderView({self}, {self}.targetContainer, {self}.vTree)",
+        // The global name of a function rendering a node canonically, as a String, for comparison. Should it be given, a
+        // child of the container equivalent under it to what the template renders is kept as it stands rather than
+        // patched, and adopted as the rendering's own - e.g. a block of content typed into in place, which its source
+        // renders less faithfully than it is shown. See fluid.isKeptAsItStands. Null if every node is patched to its
+        // rendering
+        canonizer: null,
+        renderView: "$effect:fluid.renderView({self}, {self}.targetContainer, {self}.vTree, {self}.canonizer)",
         $variety: "framework"
     });
 

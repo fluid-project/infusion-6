@@ -4,250 +4,9 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>MyPage</title>
-    <!-- The page's own build - first of its scripts, so that it notes what is parsed before anything renders -->
-    <script>
-"use strict";
-// THE PAGE'S OWN BUILD - this page is its own model, in the manner of Webstrates: it carries the raw materials it is
-// built from, and rebuilds its own text from them, never serialising what it renders - see
-// a-scratch/social.wiki/social-wiki-template-embedding.md §4. The materials are elements whose text the browser keeps
-// as written, and which nothing renders into: the text of each <script> and <style>, among them the markdown of
-// the page's header and columns (sw-header, sw-left, sw-right) and the CSS rule holding the split between the
-// columns (sw-split); and the content of each <fluid-sfc>'s <template>, which is inert. Every other element is
-// written as it was parsed, its attributes as they were when the document was parsed, and its content not at
-// all - e.g. the element the page renders into.
-// Listening on the document from the first script, so as to note what was parsed before Infusion renders anything
-window.swPage = (function () {
-    const swPage = {};
-    // Nothing in this script may spell out the opening of a comment, or a closing script tag, which would end it in
-    // the HTML parser - they are written in two parts
-    // Elements written with no closing tag
-    const voids = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
-    // Note what was parsed - the nodes of the head and body, and the attributes of every element among them
-    swPage.noteParsed = function () {
-        const note = node => ({node, attributes: node.nodeType === 1 ? [...node.attributes].map(attr => [attr.name, attr.value]) : null});
-        // What Infusion's bootstrap wrote, as it was parsed, is its own, and is written again as the page rebuilt boots
-        const meaningful = node => (node.nodeType === 1 && !swPage.isKernelTrace(node) && !node.hasAttribute("data-fluid-boot-written")) ||
-            node.nodeType === 8;
-        swPage.parsed = {
-            html: note(document.documentElement),
-            head: [...document.head.childNodes].filter(meaningful).map(note),
-            body: [...document.body.childNodes].filter(meaningful).map(note)
-        };
-    };
-    document.addEventListener("DOMContentLoaded", swPage.noteParsed, {once: true});
-
-    // The kernel's own URL, by which every page names it, and which it serialises a page with - see init.ts
-    swPage.kernelUrl = "https://social.wiki/init.js";
-
-    /**
-     * Determine whether an element is a trace the kernel left in the frame, rather than one of the page's own - the
-     * import map it appends, of blob: URLs (browser-imports.ts), or an icon it promotes (document-metadata). Its
-     * own script, which it replaces in each frame with its runtime inline, is the page's - written back by the URL
-     * naming it - see writeNode
-     * @param {Element} element - The element
-     * @return {Boolean} `true` if it is the kernel's trace
-     */
-    swPage.isKernelTrace = function (element) {
-        let togo = element.hasAttribute("data-sw-promoted-icon");
-        if (element.tagName === "SCRIPT" && element.type === "importmap") {
-            try {
-                const imports = Object.values(JSON.parse(element.textContent).imports || {});
-                togo = imports.length > 0 && imports.every(url => url.startsWith("blob:"));
-            } catch (error) {
-                togo = false;
-            }
-        }
-        return togo;
-    };
-
-    swPage.escapeAttribute = value => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
-
-    swPage.openTag = (tag, attributes) => "<" + tag + attributes.map(([name, value]) => " " + name + "=\"" + swPage.escapeAttribute(value) + "\"").join("") + ">";
-
-    /**
-     * Write a node as it was parsed, with the current text of any material it is
-     * @param {Object} noted - The node, and the attributes it was parsed with
-     * @param {Node} noted.node - The node
-     * @param {Array<String[]>} noted.attributes - Its attributes as parsed, each `[name, value]`, or null
-     * @return {String} Its markup
-     */
-    swPage.writeNode = function ({node, attributes}) {
-        let togo;
-        if (node.nodeType === 8) {
-            togo = "<" + "!--" + node.data + "--" + ">";
-        } else {
-            const tag = node.tagName.toLowerCase();
-            const open = swPage.openTag(tag, attributes);
-            if (tag === "script" && attributes.some(([name]) => name === "data-sw-kernel")) {
-                // The kernel's script, held in the frame as its runtime inline, is written as the page names it
-                const rest = attributes.filter(([name]) => name !== "src" && name !== "data-sw-kernel");
-                togo = swPage.openTag(tag, [["src", swPage.kernelUrl], ...rest, ["data-sw-kernel", ""]]) + "<" + "/script>";
-            } else if (voids.has(tag)) {
-                togo = open;
-            } else if (tag === "script" || tag === "style" || tag === "title") {
-                togo = open + node.textContent + "</" + tag + ">";
-            } else if (tag === "fluid-sfc") {
-                const template = [...node.children].find(child => child.tagName === "TEMPLATE");
-                togo = open + (template ? "<template>" + template.innerHTML + "</template>" : "") + "</" + tag + ">";
-            } else {
-                togo = open + "</" + tag + ">";
-            }
-        }
-        return togo;
-    };
-
-    /**
-     * Rebuild the page's text from what was parsed, with the current text of its materials
-     * @return {String} The document's text
-     */
-    swPage.rebuild = function () {
-        const parsed = swPage.parsed;
-        const join = list => list.map(noted => "    " + swPage.writeNode(noted)).join("\n");
-        return "<!DOCTYPE html>\n" + swPage.openTag("html", parsed.html.attributes) + "\n<head>\n" + join(parsed.head) +
-            "\n</head>\n<body>\n" + join(parsed.body) + "\n</body>\n</html>\n";
-    };
-
-    // The markdown materials, by name, and the elements holding them
-    swPage.markdownMaterials = ["header", "left", "right"];
-    swPage.materialElement = name => document.getElementById("sw-" + name);
-
-    // Markdown is held as the text of a <script>, whose own closing tag it must not hold - escaped, as the text is
-    // written, and unescaped as it is read. Its first and last lines, which set it off from the tags, are not its own
-    swPage.readMaterial = name => {
-        const element = swPage.materialElement(name);
-        return element ? element.textContent.replace(/^\n/, "").replace(/\n[ \t]*$/, "").replace(/<\\\/script/gi, "<" + "/script") : "";
-    };
-
-    swPage.writeMaterial = (name, text) => {
-        const element = swPage.materialElement(name);
-        const written = "\n" + text.replace(/<\/script/gi, "<\\/script") + "\n    ";
-        if (element && element.textContent !== written) {
-            element.textContent = written;
-        }
-    };
-
-    swPage.readMaterials = () => ({...Object.fromEntries(swPage.markdownMaterials.map(name => [name, swPage.readMaterial(name)])),
-        styles: swPage.readStyles()});
-
-    // Nothing is written until the page has read its materials - see sw.profilePage.loadMaterials
-    swPage.writeMaterials = materials => {
-        if (materials.loaded) {
-            swPage.markdownMaterials.forEach(name => swPage.writeMaterial(name, materials[name] || ""));
-            swPage.writeStyles(materials.styles || "");
-        }
-    };
-
-    // The styles its owner gave elements of the page, e.g. a widget's font and colours - CSS, the text of the material
-    // <style id="sw-styles">, applying as it is written. A page made before it had one gains one, at the end of its head
-    swPage.stylesElement = () => {
-        let element = document.getElementById("sw-styles");
-        if (!element) {
-            element = document.createElement("style");
-            element.id = "sw-styles";
-            document.head.appendChild(element);
-            swPage.noteAdded(element);
-        }
-        return element;
-    };
-
-    // Its first and last lines, which set it off from the tags, are not its own
-    swPage.readStyles = () => (document.getElementById("sw-styles")?.textContent || "").replace(/^\n/, "").replace(/\n[ \t]*$/, "");
-
-    swPage.writeStyles = text => {
-        const written = text.trim() === "" ? "" : "\n" + text.replace(/<\/style/gi, "<\\/style") + "\n    ";
-        const element = written === "" ? document.getElementById("sw-styles") : swPage.stylesElement();
-        if (element && element.textContent !== written) {
-            element.textContent = written;
-        }
-    };
-
-    /**
-     * Note an element added to the head after the page was parsed, e.g. a material it gained, so that the page rebuilt
-     * holds it - its attributes as they now stand
-     * @param {Element} element - The element, already in the head
-     */
-    swPage.noteAdded = function (element) {
-        if (swPage.parsed && !swPage.parsed.head.some(noted => noted.node === element)) {
-            swPage.parsed.head.push({node: element, attributes: [...element.attributes].map(attr => [attr.name, attr.value])});
-        }
-    };
-
-    // The split between the columns - the basis of the left column, as the rule holding it gives it
-    // Only the basis is written, keeping anything else the rule's element holds, e.g. a rule written beside it
-    swPage.writeSplit = basis => {
-        const element = document.getElementById("sw-split");
-        const pattern = /(\.sw-columns > \.sw-left \{\s*flex-basis:\s*)[^;]+;/;
-        element.textContent = pattern.test(element.textContent) ? element.textContent.replace(pattern, "$1" + basis + ";") :
-            "\n        .sw-columns > .sw-left { flex-basis: " + basis + "; }\n    " + element.textContent;
-    };
-
-    // The page's SFCs - each <fluid-sfc>, by the layer it defines. Its text is the content of its <template>, which
-    // is inert, read and written as markup - see fluid.acquireInlineSFCs
-    swPage.sfcElement = layerName => [...document.querySelectorAll("fluid-sfc")].find(element => element.getAttribute("layer") === layerName);
-    swPage.sfcLayers = () => [...document.querySelectorAll("fluid-sfc")].map(element => element.getAttribute("layer"));
-    swPage.sfcTemplate = layerName => [...swPage.sfcElement(layerName)?.children || []].find(child => child.tagName === "TEMPLATE");
-    swPage.readSFC = layerName => swPage.sfcTemplate(layerName)?.innerHTML ?? "";
-    swPage.writeSFC = (layerName, text) => {
-        const template = swPage.sfcTemplate(layerName);
-        if (template && template.innerHTML !== text) {
-            template.innerHTML = text;
-        }
-    };
-
-    // The layer an imported SFC defines - named by its element, or else derived from its file's name, as Infusion
-    // derives it (fluid.pathToLayerName)
-    swPage.importLayer = element => element.getAttribute("layer") ||
-        (/([^/]+)\.[^/.]+$/.exec(element.getAttribute("src") || "") || ["", ""])[1].replace(/-/g, ".");
-
-    /**
-     * Add an SFC to the page, as a <fluid-sfc>, held in the page rebuilt - e.g. one defining a layer of a widget an AI
-     * made, or one the page imported, which becomes the page's own as it is edited. One the page imported takes the
-     * place of its <fluid-import>, which the page rebuilt no longer holds. Any other is placed after the page's last
-     * <fluid-sfc>, or else at the end of its head
-     * @param {String} layerName - The layer it defines
-     * @param {String} text - Its text
-     */
-    swPage.addSFC = (layerName, text) => {
-        if (swPage.sfcElement(layerName)) {
-            swPage.writeSFC(layerName, text);
-        } else {
-            const element = document.createElement("fluid-sfc");
-            element.setAttribute("layer", layerName);
-            const template = document.createElement("template");
-            template.innerHTML = text;
-            element.appendChild(template);
-            // The import as it was parsed, matched by what it names - the document may since hold another element for it.
-            // An element the parser does not allow in a head, e.g. <fluid-import>, ends it, so that it may be in the body
-            const named = one => one.node.nodeType === 1 && one.node.tagName === "FLUID-IMPORT" &&
-                swPage.importLayer({getAttribute: name => (one.attributes.find(([attr]) => attr === name) || [])[1] || null}) === layerName;
-            const list = [swPage.parsed.head, swPage.parsed.body].find(one => one.some(named)) || null;
-            const importAt = list ? list.findIndex(named) : -1;
-            const last = [...document.querySelectorAll("fluid-sfc")].pop();
-            const anchor = list && list[importAt].node.isConnected ? list[importAt].node : last;
-            (anchor ? anchor.parentNode : document.head).insertBefore(element, anchor ? anchor.nextSibling : null);
-            const noted = {node: element, attributes: [["layer", layerName]]};
-            if (list) {
-                // The import is left in the document, where Infusion acquired it, but not in the page rebuilt
-                list.splice(importAt, 1, noted);
-            } else {
-                const lists = [swPage.parsed.head, swPage.parsed.body];
-                const holding = last ? lists.find(one => one.some(noted => noted.node === last)) : null;
-                if (holding) {
-                    holding.splice(holding.findIndex(one => one.node === last) + 1, 0, noted);
-                } else {
-                    swPage.parsed.head.push(noted);
-                }
-            }
-        }
-    };
-
-    swPage.readSplit = () => {
-        const match = /flex-basis:\s*([^;]+);/.exec(document.getElementById("sw-split")?.textContent || "");
-        return match ? match[1].trim() : null;
-    };
-    return swPage;
-})();
-</script>
+    <!-- WHOSE PAGE THIS IS - the account whose profile, friends, guestbook and mixtapes it shows, and who alone may edit
+         it live: their DID, as a JSON string. To make a copy of this page your own, put your DID here -->
+    <script type="application/json" id="sw-owner">"did:local:b3duZXI"</script>
     <!-- An Infusion rendering of a social.wiki "mypage", laid out by its owner from widgets - see ../README.md. Its header
          and two columns are markdown, held in the materials below, holding widgets as islands and free markdown between
          them. Whilst the page is edited live, they are edited in place by Infusion's block editor, a widget is dragged into
@@ -256,14 +15,17 @@ window.swPage = (function () {
 
          This is the page's standard representation. Infusion is booted by FluidBoot.js, which loads the page's further
          scripts named by their modules, %infusion-6 and %social-wiki, and its SFCs are imported by <fluid-import> through
-         the same modules. ../js/hydrateForGraffiti.js writes the forms in which it is published - see ../README.md: with
-         --publish, its modules named at a CDN, and its scripts marked data-sw-inline inlined; by default, also with each
-         SFC inlined as a <fluid-sfc>. Wherever it runs, a host on the developer's own machine may override its modules
-         with checkouts - see ../js/swDevHost.js.
+         the same modules. Marked data-fluid-self-document, the page rebuilds its own text from its materials - see
+         Infusion's FluidSelfDocument.js, and ../js/swPage.js. Marked data-fluid-dev-host, a host on the developer's own
+         machine may override its modules with checkouts - see fluidBoot.hostOverridesUrl. ../js/hydrateForGraffiti.js
+         writes the forms in which it is published - see ../README.md: with --publish, its modules named at a CDN; by
+         default, also with each SFC inlined as a <fluid-sfc>. Publishing removes comments such as this one.
 
          HARNESS ONLY: served by ../test/harness-server.js, the kernel is the test kernel, init-test.js, and Infusion is
          loaded from this checkout. At the top level the kernel serialises this document and runs the copy in a frame - see
-         a-scratch/social.wiki/workplan.md §5.1 - so that Infusion's boot is suppressed here, and paths are made absolute -->
+         a-scratch/social.wiki/workplan.md §5.1 - so that Infusion's boot is suppressed here, and paths are made absolute.
+         The owner above is the local actor whose handle is "owner", as GraffitiLocal names actors - see
+         ../js/hydrateForGraffiti.js --owner -->
     <script src="/socialwiki/init-test.js" data-sw-kernel=""></script>
     <script data-sw-harness="">
         "use strict";
@@ -277,10 +39,11 @@ window.swPage = (function () {
             }, {once: true});
         }
     </script>
-    <!-- WHOSE PAGE THIS IS - the account whose profile, friends, guestbook and mixtapes it shows, and who alone may edit
-         it live: their DID, as a JSON string. To make a copy of this page your own, put your DID here. HARNESS ONLY: the
-         local actor whose handle is "owner", as GraffitiLocal names actors - see ../js/hydrateForGraffiti.js --owner -->
-    <script type="application/json" id="sw-owner">"did:local:b3duZXI"</script>
+    <fluid-module id="social-wiki" src="/packages/social-wiki/"></fluid-module>
+    <fluid-module id="fluid-components" src="/packages/fluid-components/"></fluid-module>
+    <script src="/node_modules/markdown-it/dist/markdown-it.min.js" data-sw-markdown-it=""></script>
+    <script src="/src/framework/core/js/FluidBoot.js" data-fluid-dev-mode="" data-fluid-dev-host="" data-fluid-self-document=""
+            data-fluid-scripts="%social-wiki/js/swPage.js %social-wiki/js/sw-graffiti.js %social-wiki/js/sw-markdown.js src/lib/fluid-lint/fluid-lint.js %fluid-components/staticEditing/js/fluid-markdownSerializer.js %fluid-components/staticEditing/js/fluid-withEditing.js"></script>
     <style id="sw-split">
         .sw-columns > .sw-left { flex-basis: 16rem; }
     </style>
@@ -303,32 +66,6 @@ building a web held in common
 
 <div fluid-layers="sw.widget.guestbook" fluid-id="guestbook-1"></div>
     </script>
-    <fluid-module id="social-wiki" src="/packages/social-wiki/"></fluid-module>
-    <script src="/node_modules/markdown-it/dist/markdown-it.min.js" data-sw-markdown-it=""></script>
-    <!-- Names the overrides of a host on the developer's own machine, before Infusion is booted -->
-    <script>
-"use strict";
-// A host on the developer's own machine may override the modules this page loads - Infusion, and its own - with
-// checkouts it serves, so that a page published with its modules named at a CDN is previewed with every edit made to
-// them, unpublished. A document of social.wiki runs in a sandboxed frame, with no URL of its own, but the kernel tells
-// it, before its scripts run, the origin of the window hosting it, as the first member of the path of its guard
-// (window.guard.id - see the kernel's bridges/graffiti/identity.ts). Where that origin is on this machine - localhost,
-// 127.0.0.1 or [::1], on any port - the page names the host's moduleOverrides.json5, which FluidBoot.js honours, as it
-// honours one above a page in development elsewhere. Hosted anywhere else, e.g. at https://social.wiki, nothing is
-// looked for, and no request is made - the page names no file, by null
-(function () {
-    let origin = null;
-    try {
-        origin = window.guard ? JSON.parse(window.guard.id)[0] : null;
-    } catch (error) {
-        origin = null;
-    }
-    const local = typeof(origin) === "string" && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin);
-    window.fluidModuleOverridesUrl = local ? origin + "/moduleOverrides.json5" : null;
-})();
-</script>
-    <script src="/src/framework/core/js/FluidBoot.js" data-fluid-dev-mode=""
-            data-fluid-scripts="%social-wiki/js/sw-graffiti.js %social-wiki/js/sw-markdown.js src/lib/fluid-lint/fluid-lint.js src/components/staticEditing/js/fluid-markdownSerializer.js src/components/staticEditing/js/fluid-withEditing.js"></script>
     <fluid-sfc layer="fluid.blockEditor"><template>
 <script>
 "use strict";
@@ -364,8 +101,29 @@ fluid.def("fluid.blockEditor", {
     blockEditing: false,
     // The top-level blocks of the source, each with its lines in the whole file
     blocks: "$compute:fluid.blockEditor.segment({self}.editSource, {self}.renderer)",
-    bindBlocks: "$effect:fluid.blockEditor.bind({self}, {self}.view.container, {self}.editedHtml, {self}.blocks, {self}.blockEditing)"
+    // The source and renderer are supplied with the blocks made from them, since the binding is applied a frame later,
+    // when the component may be turning over and its members unavailable to read
+    bindBlocks: "$effect:fluid.blockEditor.bind({self}, {self}.view.container, {self}.editedHtml, {self}.blocks, {self}.blockEditing, {self}.editSource, {self}.renderer)",
+    view: {
+        $component: {
+            // Whilst its blocks are edited in place, a block which is equivalent to its source's rendering is kept as it
+            // stands as the source is rendered afresh - e.g. one just committed as it is typed in, keeping its caret, and
+            // anything typed which the markdown cannot hold, e.g. a space ending it. See fluid.isKeptAsItStands
+            canonizer: "$compute:fluid.blockEditor.canonizer({$parent}.blockEditing)"
+        }
+    }
 });
+
+/**
+ * The canonizer by which a block is judged equivalent to its source's rendering, whilst blocks are edited in place - the
+ * same by which a block is judged editable, see fluid.blockEditor.apply
+ * @param {Boolean} on - Whether the blocks are edited in place
+ * @return {String|null} The canonizer's global name, or null
+ */
+fluid.blockEditor.canonizer = on => on ? fluid.blockEditor.canonizerName : null;
+
+// The global name of the canonizer of a block - see fluid.markdownSerializer.canonical
+fluid.blockEditor.canonizerName = "fluid.markdownSerializer.canonical";
 
 /**
  * Announce an edit of a container, as an event dispatched from the container, bubbling - so that a host listening on
@@ -449,11 +207,13 @@ fluid.blockEditor.isInsignificant = node => node.nodeType === 8 || node.nodeType
  * @param {String} html - The HTML it renders, so that binding follows each rendering
  * @param {Object[]} blocks - The blocks of its source
  * @param {Boolean} on - Whether the block is edited in place
+ * @param {String} source - The source the blocks were made from
+ * @param {String} rendererName - The name of the global holding the site's markdown pipeline
  */
-fluid.blockEditor.bind = function (that, container, html, blocks, on) {
+fluid.blockEditor.bind = function (that, container, html, blocks, on, source, rendererName) {
     if (container && !fluid.isUnavailable(container)) {
         // After the rendering of `html` has been patched into the container
-        requestAnimationFrame(() => fluid.blockEditor.apply(that, container, blocks, on));
+        requestAnimationFrame(() => fluid.blockEditor.apply(that, container, blocks, on, source, rendererName));
     }
 };
 
@@ -463,14 +223,18 @@ fluid.blockEditor.bind = function (that, container, html, blocks, on) {
  * @param {Element} container - The element the component renders into
  * @param {Object[]} blocks - The blocks of its source
  * @param {Boolean} on - Whether the block is edited in place
+ * @param {String} source - The source the blocks were made from
+ * @param {String} rendererName - The name of the global holding the site's markdown pipeline
  */
-fluid.blockEditor.apply = function (that, container, blocks, on) {
+fluid.blockEditor.apply = function (that, container, blocks, on, source, rendererName) {
     const record = fluid.blockEditor.records.get(container) || fluid.blockEditor.listen(container);
     record.that = that;
-    record.source = that.editSource;
-    record.renderer = that.renderer;
+    // As the blocks were made - not read from the component, which may be turning over as the frame runs, its members
+    // unavailable, so that reading one would throw and leave the blocks just rendered unmarked, and not editable
+    record.source = source;
+    record.renderer = rendererName;
     // The convention of the markdown, as the site's pipeline declares it - see fluid.blockEditor.serializerOptions
-    record.serializerOptions = fluid.blockEditor.serializerOptions(that.renderer);
+    record.serializerOptions = fluid.blockEditor.serializerOptions(rendererName);
     record.elements = [];
     // Those marked before - which lose their marks, other than being editable, which those still editable keep, since
     // an element made not editable loses the focus, e.g. a block the user has just gone into as the block they left
@@ -487,8 +251,8 @@ fluid.blockEditor.apply = function (that, container, blocks, on) {
         container.classList.remove("fluid-block-empty");
     }
     if (on) {
-        const pipeline = window[that.renderer];
-        const md = fluid.blockEditor.renderer(that.renderer);
+        const pipeline = window[rendererName];
+        const md = fluid.blockEditor.renderer(rendererName);
         const render = markdown => pipeline.renderBody(md, markdown);
         const nodes = [...container.childNodes].filter(node => !fluid.blockEditor.isInsignificant(node));
         let cursor = 0;
@@ -614,11 +378,16 @@ fluid.blockEditor.listen = function (container) {
     });
     // A block which is not edited in place, e.g. one of markup, or a widget, takes no focus - a click on it shows its
     // lines in the source as focusing an editable block does
+    // A link within a block edited in place is not followed, but taken in hand to be edited - see fluid.blockEditor.editLink
     on("click", event => {
         const target = event.target && (event.target.nodeType === 1 ? event.target : event.target.parentElement);
         const element = target ? target.closest("[data-fluid-block]") : null;
-        // The container itself may be marked as a block, e.g. by wend as [data-fluid-block="markdown"]
-        if (event.target === container && container.classList.contains("fluid-block-editing") && fluid.blockEditor.isEmpty(record)) {
+        const link = target ? target.closest("a[href]") : null;
+        const linkBlock = link && container.classList.contains("fluid-block-editing") ? editableOf(link) : null;
+        if (linkBlock) {
+            event.preventDefault();
+            fluid.blockEditor.editLink(record, linkBlock, link);
+        } else if (event.target === container && container.classList.contains("fluid-block-editing") && fluid.blockEditor.isEmpty(record)) {
             fluid.blockEditor.beginParagraph(record);
         } else if (element && element !== container && container.contains(element) && element.getAttribute("data-fluid-block") !== "editable") {
             fluid.blockEditor.announceFocus(record, element);
@@ -1237,7 +1006,7 @@ fluid.blockEditor.takeInHand = function (record, element) {
 fluid.blockEditor.restoreFocus = function (record) {
     const focus = record.focus;
     const element = focus && record.elements[focus.index];
-    if (element && element.getAttribute("data-fluid-block") === "editable" && record.source === record.that.editSource) {
+    if (element && element.getAttribute("data-fluid-block") === "editable" && record.source === fluid.peekMember(record.that, "editSource")) {
         record.focus = null;
         if (focus.offset === undefined) {
             if (document.activeElement === element) {
@@ -2139,11 +1908,113 @@ fluid.blockEditor.fillSlotById = function (id, markdown) {
     return !!held;
 };
 
-// The floating toolbar, shown over the block in hand - one for the page, made on first use
+// The floating toolbar, shown over the block in hand - one for the page, made on first use. While its link row is open,
+// it holds the selection it acts on, and the link whose address it edits, if the selection lies in one
 fluid.blockEditor.toolbar = {
     element: null,
     record: null,
-    block: null
+    block: null,
+    savedRange: null,
+    link: null
+};
+
+/**
+ * Find the link within a block holding a node, if any
+ * @param {Element} block - The block's element
+ * @param {Node|null} node - The node, e.g. the anchor of the selection
+ * @return {Element|null} The link's element, or null
+ */
+fluid.blockEditor.linkAt = function (block, node) {
+    const element = node && (node.nodeType === 1 ? node : node.parentElement);
+    const link = element ? element.closest("a[href]") : null;
+    return link && block.contains(link) ? link : null;
+};
+
+/**
+ * Open the toolbar's link row, to act on a selection - showing the address of the link it lies in, if any, selected,
+ * ready to be edited and applied
+ * @param {Range|null} range - The selection the row acts on
+ * @param {Element|null} link - The link whose address is edited, or null to make one
+ */
+fluid.blockEditor.toolbar.openLink = function (range, link) {
+    const toolbar = fluid.blockEditor.toolbar;
+    const linkRow = toolbar.element.querySelector(".fluid-block-link");
+    const input = linkRow.querySelector("input");
+    toolbar.savedRange = range;
+    toolbar.link = link;
+    fluid.blockEditor.toolbar.markLinkTarget(range);
+    input.value = link ? link.getAttribute("href") : "";
+    linkRow.hidden = false;
+    input.focus();
+    input.select();
+};
+
+// The name of the highlight marking the text the link row acts on - see fluid.blockEditor.toolbar.markLinkTarget
+fluid.blockEditor.toolbar.linkTargetHighlight = "fluid-block-link-target";
+
+/**
+ * Mark the text the toolbar's link row acts on, whilst it is open - since the focus is then in the row's address, the
+ * document's own selection no longer shows it. Marked by the CSS Custom Highlight API, where the browser offers it,
+ * which writes nothing into the block
+ * @param {Range|null} range - The text, or null to unmark it
+ */
+fluid.blockEditor.toolbar.markLinkTarget = function (range) {
+    const highlights = typeof(CSS) !== "undefined" && CSS.highlights && typeof(Highlight) !== "undefined" ? CSS.highlights : null;
+    if (highlights) {
+        if (range && !range.collapsed) {
+            highlights.set(fluid.blockEditor.toolbar.linkTargetHighlight, new Highlight(range));
+        } else {
+            highlights.delete(fluid.blockEditor.toolbar.linkTargetHighlight);
+        }
+    }
+};
+
+/**
+ * Take in hand a link within a block edited in place, rather than following it - its text selected, and the toolbar's
+ * link row opened, holding its address, ready to be edited and applied
+ * @param {Object} record - The container's record
+ * @param {Element} block - The block's element
+ * @param {Element} link - The link's element
+ */
+fluid.blockEditor.editLink = function (record, block, link) {
+    const toolbar = fluid.blockEditor.toolbar;
+    if (toolbar.block !== block || !toolbar.element || toolbar.element.hidden) {
+        fluid.blockEditor.takeInHand(record, block);
+    }
+    const range = document.createRange();
+    range.selectNodeContents(link);
+    document.getSelection().removeAllRanges();
+    document.getSelection().addRange(range);
+    toolbar.openLink(range.cloneRange(), link);
+};
+
+/**
+ * Apply the address typed into the toolbar's link row - to the link the selection lay in, whose address it changes, or
+ * which it removes should the address be empty, or else by making the selection a link
+ * @param {Object} record - The container's record
+ * @param {Element} block - The block's element
+ * @param {String} href - The address typed
+ */
+fluid.blockEditor.applyLink = function (record, block, href) {
+    const toolbar = fluid.blockEditor.toolbar;
+    const link = toolbar.link && toolbar.link.isConnected && block.contains(toolbar.link) ? toolbar.link : null;
+    const range = toolbar.savedRange;
+    toolbar.link = null;
+    toolbar.savedRange = null;
+    toolbar.markLinkTarget(null);
+    if (link) {
+        if (href) {
+            link.setAttribute("href", href);
+        } else {
+            link.replaceWith(...link.childNodes);
+            block.normalize();
+        }
+        fluid.blockEditor.commit(record, block, {index: +block.dataset.fluidBlockIndex, atEnd: true});
+    } else if (range && href) {
+        document.getSelection().removeAllRanges();
+        document.getSelection().addRange(range);
+        fluid.blockEditor.toggleInline(record, block, "a", {href});
+    }
 };
 
 /**
@@ -2174,7 +2045,6 @@ fluid.blockEditor.toolbar.make = function () {
             event.preventDefault();
         }
     });
-    let savedRange = null;
     bar.addEventListener("click", event => {
         const button = event.target.closest("button");
         const {record, block} = fluid.blockEditor.toolbar;
@@ -2182,25 +2052,32 @@ fluid.blockEditor.toolbar.make = function () {
             const command = button.dataset.command;
             const linkRow = bar.querySelector(".fluid-block-link");
             if (command === "link") {
-                savedRange = document.getSelection().rangeCount > 0 ? document.getSelection().getRangeAt(0).cloneRange() : null;
-                linkRow.hidden = !linkRow.hidden;
-                linkRow.querySelector("input").focus();
+                if (linkRow.hidden) {
+                    const selection = document.getSelection();
+                    const range = selection.rangeCount > 0 ? selection.getRangeAt(0).cloneRange() : null;
+                    fluid.blockEditor.toolbar.openLink(range, fluid.blockEditor.linkAt(block, selection.anchorNode));
+                } else {
+                    linkRow.hidden = true;
+                    fluid.blockEditor.toolbar.markLinkTarget(null);
+                }
             } else if (command === "widget-insert") {
                 const layer = bar.querySelector(".fluid-block-widget").value;
                 if (layer) {
                     fluid.blockEditor.insertWidget(record, block, [layer]);
                 }
             } else if (command === "link-apply") {
-                const href = linkRow.querySelector("input").value.trim();
                 linkRow.hidden = true;
-                if (savedRange && href) {
-                    document.getSelection().removeAllRanges();
-                    document.getSelection().addRange(savedRange);
-                    fluid.blockEditor.toggleInline(record, block, "a", {href});
-                }
+                fluid.blockEditor.applyLink(record, block, linkRow.querySelector("input").value.trim());
             } else {
                 fluid.blockEditor.toggleInline(record, block, command);
             }
+        }
+    });
+    // Enter in the link's address applies it, as Apply does
+    bar.querySelector(".fluid-block-link input").addEventListener("keydown", event => {
+        if (event.key === "Enter") {
+            event.preventDefault();
+            bar.querySelector("[data-command=\"link-apply\"]").click();
         }
     });
     bar.querySelector(".fluid-block-kind").addEventListener("change", event => {
@@ -2254,6 +2131,7 @@ fluid.blockEditor.toolbar.hide = function () {
     if (toolbar.element && !toolbar.element.contains(document.activeElement)) {
         toolbar.element.hidden = true;
         toolbar.block = null;
+        toolbar.markLinkTarget(null);
     }
 };
 
@@ -2266,6 +2144,12 @@ fluid.blockEditor.toolbar.holds = element => !!(element && fluid.blockEditor.too
 </script>
 
 <style>
+/* The text the toolbar's link row acts on, whilst its address is edited - see fluid.blockEditor.toolbar.markLinkTarget */
+::highlight(fluid-block-link-target) {
+    background-color: Highlight;
+    color: HighlightText;
+}
+
 .fluid-block-editing [data-fluid-block="editable"] {
     border-radius: 3px;
     transition: background-color 0.15s, box-shadow 0.15s;
@@ -3398,7 +3282,7 @@ fluid.def("sw.profilePage.editPanel", {
     aiHidden: true,
     toggleAI: "$method:sw.profilePage.ai.toggle({self}, {profilePage})",
     // Where the page's modules are bound - each at the root it was acquired from, and whether a host on this machine
-    // overrode it - see ../js/swDevHost.js
+    // overrode it - see fluidBoot.hostOverridesUrl
     moduleRoots: "$compute:sw.profilePage.moduleRoots()",
     // The markdown, or other text, of the material or SFC chosen - see sw.profilePage.showLayoutSource
     layoutSource: {
@@ -3477,7 +3361,7 @@ sw.profilePage.ai.toggle = async function (panel, page) {
  */
 sw.profilePage.ai.make = async function (element, page) {
     fluid.loadImportMap({
-        "fluid.staticEditing.askAnything": {path: "%infusion-6/src/components/staticEditing/sfc/fluid-editAskAnything.vue"}
+        "fluid.staticEditing.askAnything": {path: "%fluid-components/staticEditing/sfc/fluid-editAskAnything.vue"}
     }, document);
     await fluid.cell.waitFor(fluid.subscribeDocToInjections("fluid.staticEditing.askAnything", document));
     // The panel it imports brings the machinery of conversing - fluid-ai.js and fluid-ai-arena.js
@@ -4475,6 +4359,12 @@ fluid.def("sw.profilePage", {
     session: "$compute:sw.graffiti.session({self}.connection)",
     // The actor signed in, or null
     sessionActor: "$compute:sw.profilePage.actorOf({self}.session)",
+    // Whether it is known that no one is signed in here - whereupon the page offers to sign in, whatever widgets it holds,
+    // since signing in is otherwise offered only by the guestbook's. A session is granted to the page's own permission
+    // scope, which social.wiki derives from its frame - in the Edit lens, a fresh scope each time the lens is loaded, so
+    // that the page is signed out there whenever it is entered. It must ask for itself: signing in the lens around it
+    // would sign in the lens's scope, not the page's
+    signedOut: "$compute:sw.profilePage.isNull({self}.session)",
     handle: "$compute:sw.graffiti.handle({self}.connection, {self}.owner)",
     atHandle: "$compute:sw.profilePage.atHandle({self}.handle)",
     messageHref: "$compute:sw.profilePage.messageHref({self}.owner)",
@@ -4592,7 +4482,6 @@ fluid.def("sw.profilePage", {
     isOwner: "$compute:sw.profilePage.isOwner({self}.sessionActor, {self}.owner)",
     editing: false,
     dragOver: false,
-    // The Edit button is offered to the owner once their profile is known, as the original offers it
     // A signed-in visitor who is not the page's owner may adopt it - make a copy of it their own - see
     // sw.profilePage.adopt. Free, so that it is false whilst the session is unknown, rather than unavailable
     // The page's text, rebuilt as it is edited, sent to social.wiki's Edit lens, should it be previewed there, as the
@@ -4651,13 +4540,16 @@ fluid.def("sw.profilePage", {
         }
     },
     adopt: "$method:sw.profilePage.adopt({self}.sessionActor)",
-    canEdit: {
+    // The page is edited live whilst it is previewed in social.wiki's Edit lens to its owner, signed in - see
+    // sw.profilePage.mayEdit. Free, so that it is false whilst the session or the profile is unknown
+    mayEdit: {
         $compute: {
-            func: "sw.profilePage.canEdit",
-            args: ["{self}.isOwner", "{self}.graffitiRemote.profile", "{self}.editing"],
+            func: "sw.profilePage.mayEdit",
+            args: ["{self}.isOwner", "{self}.graffitiRemote.profile"],
             isFree: true
         }
     },
+    editInLens: "$effect:sw.profilePage.editInLens({self}, {self}.mayEdit, {self}.isOwner, {self}.editing)",
     startEdit: "$method:sw.profilePage.startEdit({self}, {self}.profile)",
     dragEnter: "$method:sw.profilePage.dragEnter({self})",
     dragLeave: "$method:sw.profilePage.dragLeave({self})",
@@ -4806,9 +4698,6 @@ fluid.def("sw.profilePage", {
     // The page as now edited, rebuilt from its materials, handed to the Edit lens previewing it, whose own Publish
     // dialog is opened, to publish the site edited
     publish: "$method:sw.profilePage.publish({self}.materials)",
-    // Whether the page is edited live where nothing holds its text, e.g. in social.wiki's View lens, so that its edits,
-    // other than those to the profile, which are written to Graffiti, cannot be kept
-    editsUnheld: "$compute:sw.profilePage.editsUnheld({self}.editing)",
     // Whether the lens previewing the page holds edits of it not yet published - told the page by the lens
     unpublished: {
         $compute: {
@@ -5290,7 +5179,31 @@ sw.profilePage.adopt = actor => {
     window.navigate("#/" + route.composeAddress("e", route.composeQuery(params)));
 };
 
-sw.profilePage.canEdit = (isOwner, result, editing) => isOwner === true && !fluid.isUnavailable(result) && editing === false;
+/**
+ * Whether the page is to be edited live - by its owner, signed in, once their profile is known, whilst social.wiki's
+ * Edit lens previews it, which holds its text as its draft. In the View lens, or anywhere no Edit lens answers the page,
+ * it is never edited, since nothing would keep its edits
+ * @param {Boolean} isOwner - Whether the signed-in user owns the page
+ * @param {Object|undefined} result - The profile as Graffiti holds it
+ * @return {Boolean} `true` if it is to be edited live
+ */
+sw.profilePage.mayEdit = (isOwner, result) => isOwner === true && !fluid.isUnavailable(result) && sw.profilePage.lensLive.get();
+
+/**
+ * Begin editing the page live as soon as it may be, and end it should whoever is signed in prove not to be its owner,
+ * e.g. on signing out - its profile momentarily unavailable as it is written does not end it
+ * @param {sw.profilePage} self - The page
+ * @param {Boolean} mayEdit - Whether it may be edited live - see sw.profilePage.mayEdit
+ * @param {Boolean} isOwner - Whether the signed-in user owns the page
+ * @param {Boolean} editing - Whether it is edited live
+ */
+sw.profilePage.editInLens = (self, mayEdit, isOwner, editing) => {
+    if (mayEdit && editing === false) {
+        self.startEdit();
+    } else if (isOwner === false && editing === true) {
+        self.finishEdit();
+    }
+};
 
 sw.profilePage.bioText = bio => bio || "";
 
@@ -5383,9 +5296,6 @@ sw.profilePage.writeProfile = (self, current, changes) => {
 
 sw.profilePage.startEdit = (self, profile) => {
     self.editing = true;
-    if (!sw.profilePage.lensIsLive) {
-        sw.profilePage.helloLens();
-    }
     if (!profile) {
         sw.profilePage.writeProfile(self, profile, {});
     }
@@ -5615,11 +5525,13 @@ sw.profilePage.chooseSource = (page, event) => {
     fluid.cell.stabilize();
 };
 
-// A block taken in hand is shown in the source, within the page's whole text, should that be shown
+// A block taken in hand is shown in the source, within the page's whole text, should that be shown. The source view is
+// peeked, not supplied as an argument, since it is absent whilst the panel is closed, and unavailable whilst the panel
+// turns over - when there is nothing to show the block in
 sw.profilePage.layoutFocused = (page, material, range) => {
     const shown = fluid.peekMember(page, "sourceMaterial");
     const controller = fluid.peekMember(page, "editPanel.layoutSource.controller");
-    if (shown === "page") {
+    if (shown === "page" && controller && !fluid.isUnavailable(controller) && typeof(controller.getText) === "function") {
         const offset = sw.profilePage.materialLine(controller.getText(), material);
         if (offset >= 0 && range) {
             controller.showBlock({startLine: range.startLine + offset, endLine: range.endLine + offset});
@@ -5757,8 +5669,8 @@ window.addEventListener("sw-infusion-live-state", event => {
     sw.profilePage.liveState.set(!!event.detail?.unpublished);
 });
 /**
- * Announce the page to the Edit lens previewing it, should there be one, by sw-infusion-live-hello - as the page loads,
- * and again as it is edited live, in case the first went unheard. The lens answers by sw-infusion-live-state
+ * Announce the page to the Edit lens previewing it, should there be one, by sw-infusion-live-hello, as the page loads.
+ * The lens answers by sw-infusion-live-state, whereupon its owner, signed in, edits it live - see sw.profilePage.mayEdit
  */
 sw.profilePage.helloLens = () => {
     if (typeof(window.emit) === "function") {
@@ -5782,7 +5694,7 @@ sw.profilePage.diagnose = () => {
         emit: typeof(window.emit),
         lensIsLive: sw.profilePage.lensIsLive,
         lensSaysUnpublished: sw.profilePage.liveState.get(),
-        editsUnheld: member("editsUnheld"),
+        mayEdit: member("mayEdit"),
         lastSentLength: window.swPage?.lastSent?.length,
         owner: member("owner"),
         sessionActor: member("sessionActor"),
@@ -5792,13 +5704,6 @@ sw.profilePage.diagnose = () => {
         barShown: !!document.querySelector(".unpublished-toolbar")
     };
 };
-
-/**
- * Whether the page is edited live with no Edit lens behind it to hold its text
- * @param {Boolean} editing - Whether the page is edited live
- * @return {Boolean} `true` if it is
- */
-sw.profilePage.editsUnheld = editing => editing === true && !sw.profilePage.lensLive.get();
 
 /**
  * Whether to show that the page has edits not yet published - to its owner, or whilst it is edited
@@ -5827,12 +5732,9 @@ sw.profilePage.publish = materials => {
 
 <template>
     <div class="shell" @class="sw-editing:@{editing}" @ondblclick="{self}.openWidgetSFC({0})">
-        <div @if="canEdit" class="page-toolbar">
-            <button type="button" class="edit-page" @onclick="{self}.startEdit()">Edit live</button>
-        </div>
-        <div @if="editsUnheld" class="page-toolbar unpublished-toolbar unheld-toolbar">
-            <span class="unpublished-note">Edits to this page's layout and text aren't kept here - open it in
-                social.wiki's Edit to keep them. Your profile's edits are saved as you make them.</span>
+        <div @if="signedOut" class="page-toolbar sign-in-toolbar">
+            <span class="sign-in-note">You're not signed in on this page.</span>
+            <button type="button" class="sign-in" @onclick="{self}.login()">Log in</button>
         </div>
         <div @if="unpublished" class="page-toolbar unpublished-toolbar">
             <span class="unpublished-note">This page has edits not yet published - only you see them, in this editor.</span>
@@ -5856,9 +5758,9 @@ sw.profilePage.publish = materials => {
                 title="Undo (Ctrl-Z) - with Shift, undo a change to the page's code">↶ Undo</button>
             <button type="button" class="history-redo" disabled="@{cannotRedo}" @onclick="{self}.redo()"
                 title="Redo (Ctrl-Y) - with Shift, redo a change to the page's code">↷ Redo</button>
-            <button type="button" class="done-profile" @onclick="{self}.finishEdit()">Done editing live</button>
             <button type="button" class="edit-source" aria-expanded="@{panelOpen}" @onclick="{self}.togglePanel()"
                 title="Edit the page as source, beside it">Edit source ›</button>
+            <span class="live-note">This Infusion page can be live edited now</span>
             </div>
         </div>
         <header class="masthead" @id="header"></header>
@@ -6001,12 +5903,14 @@ sw.profilePage.publish = materials => {
     /* The bar between the columns, whose view takes the place of the element it is rendered into */
     .sw-columns > .fl-resize-bar { align-self: stretch; }
     .page-toolbar.unpublished-toolbar { background: #fff6d6; }
+    .sign-in-toolbar .sign-in { margin-left: auto; }
     .page-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .6rem 1rem; border-bottom: 2px solid var(--sw-border); background: #f4f7ff; }
     .editing-toolbar { border: 2px dashed var(--sw-accent); border-width: 0 0 2px; }
     .palette { display: flex; flex-wrap: wrap; gap: .4rem; }
     /* The palette has a row of its own, and the toolbar's commands one beneath it, however wide the page */
     .palette-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; flex: 1 0 100%; }
     .toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; flex: 1 0 100%; }
+    .live-note { font-size: .85rem; font-style: italic; color: #53608f; }
     .palette-entry { padding: .2rem .5rem; border: 1px solid var(--sw-border); background: var(--sw-soft); cursor: grab; }
     .edit-source { margin-left: auto; }
     .adopt-note { color: #586287; font-size: .9rem; }

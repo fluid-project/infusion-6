@@ -5,6 +5,7 @@
     <title>Infusion in tldraw</title>
 
     <fluid-module id="infusion-6" src="../../"></fluid-module>
+    <fluid-module id="fluid-components" src="../../packages/fluid-components/"></fluid-module>
 
 
     <script src="../../src/framework/core/js/FluidCore.js" fluid-hydrated="%infusion-6"></script>
@@ -31,11 +32,11 @@
     <fluid-import src="%tldrawDemo/sfc/fluid-demos-inspector.vue" fluid-hydrated="%tldrawDemo" eager></fluid-import>
     <!-- The "Ask me anything" panel, Infusion's own, which brings what it needs - its entries, the rendering of markdown,
          and the machinery of conversing with a model, fluid-ai.js -->
-    <fluid-import src="%infusion-6/src/components/askAnything/fluid-askAnything.vue" fluid-hydrated="%infusion-6"></fluid-import>
+    <fluid-import src="%fluid-components/askAnything/fluid-askAnything.vue" fluid-hydrated="%fluid-components"></fluid-import>
     <!-- The bar dividing the canvas from the panel - see fluid.tldraw.bindResizeBar -->
-    <fluid-import src="%infusion-6/src/components/sfc/fluid-resizeBar.vue" fluid-hydrated="%infusion-6" eager></fluid-import>
+    <fluid-import src="%fluid-components/sfc/fluid-resizeBar.vue" fluid-hydrated="%fluid-components" eager></fluid-import>
     <!-- The dropdown of widget layers of the "New shape" panel, shared with the editing panel of a wend site -->
-    <fluid-import src="%infusion-6/src/components/sfc/fluid-layerPicker.vue" fluid-hydrated="%infusion-6" eager></fluid-import>
+    <fluid-import src="%fluid-components/sfc/fluid-layerPicker.vue" fluid-hydrated="%fluid-components" eager></fluid-import>
 
     <!-- Stubs for the "#Agents" widget helpers used by the story time widget -->
     <script src="js/agents-stubs.js"></script>
@@ -43,11 +44,11 @@
          depends on tldraw -->
     <script src="js/tldraw-hosting.js"></script>
     <!-- The colouring of layers shared with the substrate-oriented editor, used by the inspector widget -->
-    <script src="../../src/framework/edit/js/layerColourManager.js"></script>
+    <script src="../../packages/fluid-components/edit/js/layerColourManager.js"></script>
     <!-- Infusion's protocol of conversing with a model about an arena, used beyond the panel to diagnose widgets - the
          panel's SFC declares them too, and they are run once -->
-    <script src="../../src/components/askAnything/fluid-ai.js"></script>
-    <script src="../../src/components/askAnything/fluid-ai-arena.js"></script>
+    <script src="../../packages/fluid-components/askAnything/fluid-ai.js"></script>
+    <script src="../../packages/fluid-components/askAnything/fluid-ai-arena.js"></script>
     <script src="js/ai-protocol.js"></script>
     <!-- Image search for the image widget -->
     <script src="js/pixabay.js"></script>

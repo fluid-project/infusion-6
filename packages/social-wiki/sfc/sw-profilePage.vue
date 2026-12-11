@@ -20,6 +20,12 @@ fluid.def("sw.profilePage", {
     session: "$compute:sw.graffiti.session({self}.connection)",
     // The actor signed in, or null
     sessionActor: "$compute:sw.profilePage.actorOf({self}.session)",
+    // Whether it is known that no one is signed in here - whereupon the page offers to sign in, whatever widgets it holds,
+    // since signing in is otherwise offered only by the guestbook's. A session is granted to the page's own permission
+    // scope, which social.wiki derives from its frame - in the Edit lens, a fresh scope each time the lens is loaded, so
+    // that the page is signed out there whenever it is entered. It must ask for itself: signing in the lens around it
+    // would sign in the lens's scope, not the page's
+    signedOut: "$compute:sw.profilePage.isNull({self}.session)",
     handle: "$compute:sw.graffiti.handle({self}.connection, {self}.owner)",
     atHandle: "$compute:sw.profilePage.atHandle({self}.handle)",
     messageHref: "$compute:sw.profilePage.messageHref({self}.owner)",
@@ -137,7 +143,6 @@ fluid.def("sw.profilePage", {
     isOwner: "$compute:sw.profilePage.isOwner({self}.sessionActor, {self}.owner)",
     editing: false,
     dragOver: false,
-    // The Edit button is offered to the owner once their profile is known, as the original offers it
     // A signed-in visitor who is not the page's owner may adopt it - make a copy of it their own - see
     // sw.profilePage.adopt. Free, so that it is false whilst the session is unknown, rather than unavailable
     // The page's text, rebuilt as it is edited, sent to social.wiki's Edit lens, should it be previewed there, as the
@@ -196,13 +201,16 @@ fluid.def("sw.profilePage", {
         }
     },
     adopt: "$method:sw.profilePage.adopt({self}.sessionActor)",
-    canEdit: {
+    // The page is edited live whilst it is previewed in social.wiki's Edit lens to its owner, signed in - see
+    // sw.profilePage.mayEdit. Free, so that it is false whilst the session or the profile is unknown
+    mayEdit: {
         $compute: {
-            func: "sw.profilePage.canEdit",
-            args: ["{self}.isOwner", "{self}.graffitiRemote.profile", "{self}.editing"],
+            func: "sw.profilePage.mayEdit",
+            args: ["{self}.isOwner", "{self}.graffitiRemote.profile"],
             isFree: true
         }
     },
+    editInLens: "$effect:sw.profilePage.editInLens({self}, {self}.mayEdit, {self}.isOwner, {self}.editing)",
     startEdit: "$method:sw.profilePage.startEdit({self}, {self}.profile)",
     dragEnter: "$method:sw.profilePage.dragEnter({self})",
     dragLeave: "$method:sw.profilePage.dragLeave({self})",
@@ -351,9 +359,6 @@ fluid.def("sw.profilePage", {
     // The page as now edited, rebuilt from its materials, handed to the Edit lens previewing it, whose own Publish
     // dialog is opened, to publish the site edited
     publish: "$method:sw.profilePage.publish({self}.materials)",
-    // Whether the page is edited live where nothing holds its text, e.g. in social.wiki's View lens, so that its edits,
-    // other than those to the profile, which are written to Graffiti, cannot be kept
-    editsUnheld: "$compute:sw.profilePage.editsUnheld({self}.editing)",
     // Whether the lens previewing the page holds edits of it not yet published - told the page by the lens
     unpublished: {
         $compute: {
@@ -835,7 +840,31 @@ sw.profilePage.adopt = actor => {
     window.navigate("#/" + route.composeAddress("e", route.composeQuery(params)));
 };
 
-sw.profilePage.canEdit = (isOwner, result, editing) => isOwner === true && !fluid.isUnavailable(result) && editing === false;
+/**
+ * Whether the page is to be edited live - by its owner, signed in, once their profile is known, whilst social.wiki's
+ * Edit lens previews it, which holds its text as its draft. In the View lens, or anywhere no Edit lens answers the page,
+ * it is never edited, since nothing would keep its edits
+ * @param {Boolean} isOwner - Whether the signed-in user owns the page
+ * @param {Object|undefined} result - The profile as Graffiti holds it
+ * @return {Boolean} `true` if it is to be edited live
+ */
+sw.profilePage.mayEdit = (isOwner, result) => isOwner === true && !fluid.isUnavailable(result) && sw.profilePage.lensLive.get();
+
+/**
+ * Begin editing the page live as soon as it may be, and end it should whoever is signed in prove not to be its owner,
+ * e.g. on signing out - its profile momentarily unavailable as it is written does not end it
+ * @param {sw.profilePage} self - The page
+ * @param {Boolean} mayEdit - Whether it may be edited live - see sw.profilePage.mayEdit
+ * @param {Boolean} isOwner - Whether the signed-in user owns the page
+ * @param {Boolean} editing - Whether it is edited live
+ */
+sw.profilePage.editInLens = (self, mayEdit, isOwner, editing) => {
+    if (mayEdit && editing === false) {
+        self.startEdit();
+    } else if (isOwner === false && editing === true) {
+        self.finishEdit();
+    }
+};
 
 sw.profilePage.bioText = bio => bio || "";
 
@@ -928,9 +957,6 @@ sw.profilePage.writeProfile = (self, current, changes) => {
 
 sw.profilePage.startEdit = (self, profile) => {
     self.editing = true;
-    if (!sw.profilePage.lensIsLive) {
-        sw.profilePage.helloLens();
-    }
     if (!profile) {
         sw.profilePage.writeProfile(self, profile, {});
     }
@@ -1160,11 +1186,13 @@ sw.profilePage.chooseSource = (page, event) => {
     fluid.cell.stabilize();
 };
 
-// A block taken in hand is shown in the source, within the page's whole text, should that be shown
+// A block taken in hand is shown in the source, within the page's whole text, should that be shown. The source view is
+// peeked, not supplied as an argument, since it is absent whilst the panel is closed, and unavailable whilst the panel
+// turns over - when there is nothing to show the block in
 sw.profilePage.layoutFocused = (page, material, range) => {
     const shown = fluid.peekMember(page, "sourceMaterial");
     const controller = fluid.peekMember(page, "editPanel.layoutSource.controller");
-    if (shown === "page") {
+    if (shown === "page" && controller && !fluid.isUnavailable(controller) && typeof(controller.getText) === "function") {
         const offset = sw.profilePage.materialLine(controller.getText(), material);
         if (offset >= 0 && range) {
             controller.showBlock({startLine: range.startLine + offset, endLine: range.endLine + offset});
@@ -1302,8 +1330,8 @@ window.addEventListener("sw-infusion-live-state", event => {
     sw.profilePage.liveState.set(!!event.detail?.unpublished);
 });
 /**
- * Announce the page to the Edit lens previewing it, should there be one, by sw-infusion-live-hello - as the page loads,
- * and again as it is edited live, in case the first went unheard. The lens answers by sw-infusion-live-state
+ * Announce the page to the Edit lens previewing it, should there be one, by sw-infusion-live-hello, as the page loads.
+ * The lens answers by sw-infusion-live-state, whereupon its owner, signed in, edits it live - see sw.profilePage.mayEdit
  */
 sw.profilePage.helloLens = () => {
     if (typeof(window.emit) === "function") {
@@ -1327,7 +1355,7 @@ sw.profilePage.diagnose = () => {
         emit: typeof(window.emit),
         lensIsLive: sw.profilePage.lensIsLive,
         lensSaysUnpublished: sw.profilePage.liveState.get(),
-        editsUnheld: member("editsUnheld"),
+        mayEdit: member("mayEdit"),
         lastSentLength: window.swPage?.lastSent?.length,
         owner: member("owner"),
         sessionActor: member("sessionActor"),
@@ -1337,13 +1365,6 @@ sw.profilePage.diagnose = () => {
         barShown: !!document.querySelector(".unpublished-toolbar")
     };
 };
-
-/**
- * Whether the page is edited live with no Edit lens behind it to hold its text
- * @param {Boolean} editing - Whether the page is edited live
- * @return {Boolean} `true` if it is
- */
-sw.profilePage.editsUnheld = editing => editing === true && !sw.profilePage.lensLive.get();
 
 /**
  * Whether to show that the page has edits not yet published - to its owner, or whilst it is edited
@@ -1372,12 +1393,9 @@ sw.profilePage.publish = materials => {
 
 <template>
     <div class="shell" @class="sw-editing:@{editing}" @ondblclick="{self}.openWidgetSFC({0})">
-        <div @if="canEdit" class="page-toolbar">
-            <button type="button" class="edit-page" @onclick="{self}.startEdit()">Edit live</button>
-        </div>
-        <div @if="editsUnheld" class="page-toolbar unpublished-toolbar unheld-toolbar">
-            <span class="unpublished-note">Edits to this page's layout and text aren't kept here - open it in
-                social.wiki's Edit to keep them. Your profile's edits are saved as you make them.</span>
+        <div @if="signedOut" class="page-toolbar sign-in-toolbar">
+            <span class="sign-in-note">You're not signed in on this page.</span>
+            <button type="button" class="sign-in" @onclick="{self}.login()">Log in</button>
         </div>
         <div @if="unpublished" class="page-toolbar unpublished-toolbar">
             <span class="unpublished-note">This page has edits not yet published - only you see them, in this editor.</span>
@@ -1401,9 +1419,9 @@ sw.profilePage.publish = materials => {
                 title="Undo (Ctrl-Z) - with Shift, undo a change to the page's code">↶ Undo</button>
             <button type="button" class="history-redo" disabled="@{cannotRedo}" @onclick="{self}.redo()"
                 title="Redo (Ctrl-Y) - with Shift, redo a change to the page's code">↷ Redo</button>
-            <button type="button" class="done-profile" @onclick="{self}.finishEdit()">Done editing live</button>
             <button type="button" class="edit-source" aria-expanded="@{panelOpen}" @onclick="{self}.togglePanel()"
                 title="Edit the page as source, beside it">Edit source ›</button>
+            <span class="live-note">This Infusion page can be live edited now</span>
             </div>
         </div>
         <header class="masthead" @id="header"></header>
@@ -1546,12 +1564,14 @@ sw.profilePage.publish = materials => {
     /* The bar between the columns, whose view takes the place of the element it is rendered into */
     .sw-columns > .fl-resize-bar { align-self: stretch; }
     .page-toolbar.unpublished-toolbar { background: #fff6d6; }
+    .sign-in-toolbar .sign-in { margin-left: auto; }
     .page-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .6rem 1rem; border-bottom: 2px solid var(--sw-border); background: #f4f7ff; }
     .editing-toolbar { border: 2px dashed var(--sw-accent); border-width: 0 0 2px; }
     .palette { display: flex; flex-wrap: wrap; gap: .4rem; }
     /* The palette has a row of its own, and the toolbar's commands one beneath it, however wide the page */
     .palette-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; flex: 1 0 100%; }
     .toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; flex: 1 0 100%; }
+    .live-note { font-size: .85rem; font-style: italic; color: #53608f; }
     .palette-entry { padding: .2rem .5rem; border: 1px solid var(--sw-border); background: var(--sw-soft); cursor: grab; }
     .edit-source { margin-left: auto; }
     .adopt-note { color: #586287; font-size: .9rem; }

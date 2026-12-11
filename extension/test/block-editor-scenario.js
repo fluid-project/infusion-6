@@ -5,6 +5,8 @@
 // folded away, and:
 //  1. types at the end of a paragraph, and leaves it - the source changes in that paragraph's lines alone
 //  2. selects a word of another paragraph and makes it bold with Ctrl+B
+//  2b. clicks the link, which is not followed, but taken in hand - its text selected, and its address shown in the
+//      toolbar, selected - and types a new address, applied with Enter
 //  2a. makes a word of it a link from the toolbar, and types at its end - the page shows what the source renders, the
 //      link and the text typed once each
 //  3. splits a paragraph with Enter - the new paragraph has the caret
@@ -211,6 +213,28 @@ harness.scenario("Editing a post in place, block by block", async function ({moc
         "The page shows the paragraph as its source renders it - one link, and the text typed once: " + JSON.stringify(linkShown));
     expect(count(finalSource, "https://example.org/linked") === 1 && count(finalSource, "Typed after linking.") === 1 && afterLinkTyping.length > 0,
         "Typing after linking writes the text into the source once, and duplicates nothing");
+
+    // 2b. Click the link - it is not followed, but taken in hand to be edited: its text selected, and the toolbar's link
+    // row open, holding its address, selected, so that what is typed replaces it - applied with Enter
+    const pageUrl = post.url();
+    await post.click(`[data-fluid-block-index="${second}"] a[href="https://example.org/linked"]`);
+    await new Promise(resolve => setTimeout(resolve, 300));
+    const inHand = await post.evaluate(() => {
+        const input = document.querySelector(".fluid-block-toolbar .fluid-block-link input");
+        return {rowShown: !input.closest(".fluid-block-link").hidden, address: input.value, focused: document.activeElement === input,
+            addressSelected: input.selectionStart === 0 && input.selectionEnd === input.value.length,
+            // The focus being in the address, the link's text is marked by a highlight rather than the document's selection
+            selected: [...(CSS.highlights.get("fluid-block-link-target") || [])].map(range => range.toString()).join("")};
+    });
+    expect(post.url() === pageUrl, "Clicking a link whilst editing does not follow it");
+    expect(inHand.rowShown && inHand.address === "https://example.org/linked" && inHand.focused && inHand.addressSelected,
+        "The toolbar's link row opens, holding the link's address, selected for editing: " + JSON.stringify(inHand));
+    expect(inHand.selected === linked, "The link's text is marked as what the address applies to: " + JSON.stringify(inHand.selected));
+    await post.keyboard.type("https://example.org/relinked");
+    await post.keyboard.press("Enter");
+    const afterRelink = await sourceChange(post, finalSource);
+    expect(count(afterRelink, "[" + linked + "](https://example.org/relinked)") === 1 && count(afterRelink, "https://example.org/linked") === 0,
+        "The address typed replaces the link's own in the source");
 
     // 3. Split a paragraph with Enter
     const third = await plainParagraph(post, 2);

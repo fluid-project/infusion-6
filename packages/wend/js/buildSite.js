@@ -81,8 +81,39 @@ const locateInfusion = function (given, overrides) {
     return togo;
 };
 
+/**
+ * Locate Infusion's components, @fluid-project/fluid-components, with which the site is built - the checkout named for
+ * fluid-components by the site's moduleOverrides.json5, or else the package beside the Infusion located, in its
+ * checkout's packages/ or beside it in node_modules, or else the one the site installs
+ * @param {Object[]} overrides - The site's overrides, as read by `readOverrides`
+ * @param {String} infusionDir - The directory of the Infusion located, as by `locateInfusion`
+ * @return {String} The absolute path of the components' directory
+ */
+const locateComponents = function (overrides, infusionDir) {
+    const override = overrides.find(entry => entry.moduleName === "fluid-components");
+    const inCheckout = path.join(infusionDir, "packages/fluid-components");
+    const besideInstalled = path.join(infusionDir, "../@fluid-project/fluid-components");
+    let togo;
+    if (override) {
+        togo = override.baseDir;
+    } else if (fs.existsSync(path.join(inCheckout, "package.json"))) {
+        togo = inCheckout;
+    } else if (fs.existsSync(path.join(besideInstalled, "package.json"))) {
+        togo = besideInstalled;
+    } else {
+        try {
+            togo = path.dirname(require.resolve("@fluid-project/fluid-components/package.json", {paths: [siteDir]}));
+        } catch (error) {
+            throw new Error("Can't find Infusion's components, @fluid-project/fluid-components, which are released apart from " +
+                "Infusion - make the site depend on them, e.g. by Infusion's scripts/useRelease.js: " + error.message);
+        }
+    }
+    return togo;
+};
+
 const overrides = readOverrides(siteDir);
 const infusionDir = locateInfusion(parsedArgs.infusion, overrides);
+const componentsDir = locateComponents(overrides, infusionDir);
 const outDir = path.resolve(parsedArgs.o ?? path.join(siteDir, "docs"));
 
 // Infusion logs copiously to the console whilst rendering - keep the console for this script's own report
@@ -175,6 +206,7 @@ const main = async function () {
     // base, whose relative paths lead to node_modules which only the site built has, finds them - see site.js
     const moduleSources = {...wendSite.modules, ...Object.fromEntries(overrides.map(entry => [entry.moduleName, entry.baseDir]))};
     moduleSources["infusion-6"] = infusionDir;
+    moduleSources["fluid-components"] = componentsDir;
     const hostDocument = fluid.loadAndBootDocument(wendSite.host, {moduleSources});
     // The site's forks of its modules' SFCs stand in place of the modules' own - each is defined from the fork's text
     // before any is demanded, so that the module's own is never read - see site.js
@@ -233,7 +265,7 @@ const main = async function () {
     const pagesByPermalink = new Map(fullModel.pages.map(page => [page.permalink, page]));
     const rendererScripts = trace.publishRenderer(siteDir, outDir);
     trace.publishPreviewWorker(outDir);
-    const migration = trace.publishMigration(siteDir, outDir, infusionDir, fluid.bootRecord);
+    const migration = trace.publishMigration(siteDir, outDir, infusionDir, fluid.bootRecord, componentsDir);
     // The widgets of static/sfc are loaded, so that content holding them renders them, and every one of them must run
     // in the browser - those reaching fluid.topLevelWidget are offered for insertion by an editing client
     const widgetFiles = trace.widgetFiles(siteDir);

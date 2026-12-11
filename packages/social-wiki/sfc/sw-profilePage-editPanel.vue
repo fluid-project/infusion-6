@@ -17,7 +17,7 @@ fluid.def("sw.profilePage.editPanel", {
     aiHidden: true,
     toggleAI: "$method:sw.profilePage.ai.toggle({self}, {profilePage})",
     // Where the page's modules are bound - each at the root it was acquired from, and whether a host on this machine
-    // overrode it - see ../js/swDevHost.js
+    // overrode it - see fluidBoot.hostOverridesUrl
     moduleRoots: "$compute:sw.profilePage.moduleRoots()",
     // The markdown, or other text, of the material or SFC chosen - see sw.profilePage.showLayoutSource
     layoutSource: {
@@ -96,7 +96,7 @@ sw.profilePage.ai.toggle = async function (panel, page) {
  */
 sw.profilePage.ai.make = async function (element, page) {
     fluid.loadImportMap({
-        "fluid.staticEditing.askAnything": {path: "%infusion-6/src/components/staticEditing/sfc/fluid-editAskAnything.vue"}
+        "fluid.staticEditing.askAnything": {path: "%fluid-components/staticEditing/sfc/fluid-editAskAnything.vue"}
     }, document);
     await fluid.cell.waitFor(fluid.subscribeDocToInjections("fluid.staticEditing.askAnything", document));
     // The panel it imports brings the machinery of conversing - fluid-ai.js and fluid-ai-arena.js

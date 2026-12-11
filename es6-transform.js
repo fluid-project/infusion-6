@@ -1,5 +1,11 @@
 "use strict";
 
+// Used for the signals alone, by npm run build-fluid-cell: transforms FluidCore.js and FluidSignals.js of
+// src/framework/core/js into the ES modules src/framework/core/mjs/FluidCore.mjs and FluidSignals.mjs, from which tsc
+// writes their declarations and es6-bundle.js bundles dist/FluidCell.mjs - the module samples import, e.g. ponder's
+// code boxes, as https://unpkg.com/infusion-6@<version>/dist/FluidCell.mjs. The ES modules of the rest of the core are
+// no longer made - they fell out of step with their sources and caused confusion in many environments. See also es6-bundle.js and tsconfig.json
+
 const fs = require("fs");
 const path = require("path");
 
@@ -8,7 +14,8 @@ const OUT_DIR = "src/framework/core/mjs";
 
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
-const files = fs.readdirSync(SRC_DIR).filter(f => f.endsWith(".js"));
+// The signals alone, and the core which they import - see the head of this file
+const files = ["FluidCore.js", "FluidSignals.js"];
 
 const scopeRE =
     /const\s+\$[A-Za-z0-9_]+Scope\s*=\s*function\s*\(\s*fluid\s*\)\s*\{/;

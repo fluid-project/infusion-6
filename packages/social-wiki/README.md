@@ -12,10 +12,15 @@ from them, never serialising what it renders, in the manner of Webstrates:
 - its header and two columns are markdown, held in `<script type="text/markdown">` materials, holding widgets as islands
   and free markdown between them; the split between the columns is a CSS rule, the material `<style id="sw-split">`;
 - its SFCs, inline as `<fluid-sfc>`, are materials too - edited in place, they are redefined live, and written back;
-- the generator (`js/swPage.js`), the first of the page's scripts, notes what was parsed, and rebuilds the page from it
-  with the current text of its materials. Publish hands the text rebuilt to social.wiki's Edit lens, as its draft.
+- the page is a self-document: marked `data-fluid-self-document`, Infusion's `FluidBoot.js` loads
+  `FluidSelfDocument.js` before anything else, which notes what was parsed, and rebuilds the page from it with the current
+  text of its materials. `js/swPage.js` adds what is particular to a MyPage - the traces social.wiki's kernel leaves, and
+  the page's markdown, styles and split. Publish hands the text rebuilt to social.wiki's Edit lens, as its draft.
 
-Whilst its owner edits it live ("Edit live", set apart from social.wiki's own Edit link), each column is edited in place
+The page is edited live whenever social.wiki's Edit lens previews it to its owner, signed in - the Edit lens answers the
+page's `sw-infusion-live-hello`, and holds its text as its draft. Its editing bar then says "This Infusion page can be
+live edited now", beside "Edit source". In the View lens, where nothing would keep its edits, it is never edited.
+Whilst it is edited live, each column is edited in place
 by Infusion's block editor; a widget is dragged into a column from a palette, as a canned PTF document - landing before or
 after a widget dragged over its top or bottom edge, in its place over its middle - or moved in the source; a bar between
 the columns sets their split; and an element which is not rich text, e.g. a card or a heading, is given a font and
@@ -41,9 +46,10 @@ or with `hydrateForGraffiti.js --publish --owner <your DID>`. Your DID is shown 
 ## Layout
 
 - `pages/mypage.html` - the page, in its standard representation: its SFCs imported by `<fluid-import>` from `sfc/`
-  through the module `%social-wiki`, and its own scripts from `js/`, each marked `data-sw-inline`.
+  through the module `%social-wiki`, and its own scripts loaded by FluidBoot.js's `data-fluid-scripts`, through the same
+  module. Its head begins with what matters most to its author - its owner's DID, then the version of Infusion it boots.
 - `pages/mypage-hydrated.html` - the page hydrated for Graffiti, as social.wiki would hold it: every SFC inlined as a
-  `<fluid-sfc>`, and every script marked `data-sw-inline` inlined. Generated - see below.
+  `<fluid-sfc>`. Generated - see below.
 - `sfc/` - one Single File Component for each layer, named for it as Infusion derives a layer's name from its file's:
   - `sw-profilePage.vue` - the page: its members held in Graffiti (profile, Trust, guestbook, top friends, mixtapes),
     its layout, its editing, its template and its style; and its parts, `sw-profilePage-*.vue`;
@@ -52,7 +58,7 @@ or with `hydrateForGraffiti.js --publish --owner <your DID>`. Your DID is shown 
   - `sw-widget-*.vue` - the widgets which may be placed in the layout: About me (with the bio, edited in place), Name,
     Message me, Trust, Top friends, Mixtapes, Guestbook, and Card - a title and free markdown of the owner's own, e.g.
     a status, or what is playing.
-- `js/swPage.js` - the page's own build; `js/sw-graffiti.js` - the adapter onto Graffiti, its declarative queries, and
+- `js/swPage.js` - what is particular to a MyPage as a self-document; `js/sw-graffiti.js` - the adapter onto Graffiti, its declarative queries, and
   writes shown at once and committed once idle; `js/sw-markdown.js` - markdown pipelines configured by options.
 - `js/inlineSFCs.js` - the hydration for Graffiti, a pure transformation of text, run in node, or in the browser as
   `sw.inlineSFCs`; `js/hydrateForGraffiti.js` - runs it in node.
@@ -70,36 +76,47 @@ writes `pages/mypage-hydrated.html`. Paths are resolved as Infusion resolves the
 ## Publishing, and previewing with this checkout
 
 The page boots Infusion by `FluidBoot.js`, which also loads its further scripts, named by their modules in its
-`data-fluid-scripts`, and imports its SFCs by `<fluid-import>`, also by module - `%infusion-6/...` and `%social-wiki/...`.
+`data-fluid-scripts`, and imports its SFCs by `<fluid-import>`, also by module - `%infusion-6/...`, `%fluid-components/...`
+and `%social-wiki/...`.
 
     node packages/social-wiki/js/hydrateForGraffiti.js packages/social-wiki/pages/mypage.html \
-        --publish --owner did:plc:... [--cdn <root>] [--inline]
+        --publish --owner did:plc:... [--cdn <root>] [--package-cdn <root>] [--components-cdn <root>] [--inline]
 
 writes `pages/mypage-published.html` (`js/publishPage.js`): both modules named at a CDN - by default jsDelivr's copy of
-this repository at the tag of its package.json's version - the kernel as social.wiki's, and the owner the given DID. Its
-own small scripts are inlined; its SFCs only with `--inline`, so that otherwise it refers to them by module. Paste it into
-a social.wiki Edit lens.
+this repository, Infusion at the tag of the root package.json's version, and this package at its own tag,
+`social-wiki-<version>` (`--package-cdn` to name another root) - the kernel as social.wiki's, and the owner the given DID. The
+comments documenting its standard representation are removed, but for the one telling its owner where its DID is. Its
+SFCs are inlined only with `--inline`, so that otherwise it refers to them by module. Paste it into a social.wiki Edit
+lens.
 
 Wherever it runs, a host on the developer's own machine may override its modules with checkouts - Infusion's
 equivalent of `moduleOverrides.json5`. The kernel tells each frame, before its scripts run, the origin of the window
 hosting it (`window.guard.id`, a JSON array whose first member is that origin). Where that origin is `localhost`,
-`127.0.0.1` or `[::1]`, `js/swDevHost.js` names the host's `moduleOverrides.json5`, which `FluidBoot.js` honours: it
+`127.0.0.1` or `[::1]`, `FluidBoot.js`, its script marked `data-fluid-dev-host`, honours the host's
+`moduleOverrides.json5` (`fluidBoot.hostOverridesUrl`): it
 boots the checkout of Infusion named there, and every other module named is acquired at the checkout's root
 (`fluid.acquireModules`). Hosted elsewhere, e.g. at https://social.wiki, nothing is looked for. To preview with this
 checkout in socialwiki's `vite preview` on :5173, copy `moduleOverrides.localhost.json5` to
 `../socialwiki/dist/moduleOverrides.json5`; every edit to an SFC or script here is then seen on the Edit lens's Refresh.
 
-The bootstrap fetched from the CDN must be one which honours a host's overrides, as Infusion 6.8.0 and later do. The
+The bootstrap fetched from the CDN must be one which honours `data-fluid-dev-host` and `data-fluid-self-document`, which
+no released version of Infusion yet does - until one is, publish with `--cdn` naming a copy which does. The
 default CDN is the tag of this checkout's version, which must therefore have been released. To publish against a commit
 not yet released, pass `--cdn` the root of its copy, e.g. jsDelivr's copy of a pushed commit,
 `https://cdn.jsdelivr.net/gh/fluid-project/infusion-6@<commit>/`.
 
 ## Releases
 
-The package is private, and is never packed or tagged by itself - `npm run release` skips it. A published page reaches
-its SFCs and scripts as the module `%social-wiki` at the same CDN root as Infusion, i.e. `packages/social-wiki/` of this
-repository at Infusion's tag, so it is released with each release of Infusion, at Infusion's version. Its own version
-records what changed, and its `peerDependencies` the Infusion it needs.
+The package is released at versions of its own, apart from Infusion's, as a workspace of this repository: `npm run
+release` packs it and tags it `@fluid-project/social-wiki@<version>`, as it does wend, and since it declares `cdnTagged`,
+also tags the same commit `social-wiki-<version>` (`scripts/releaseAssets.js`, `cdnTagOf`). A published page reaches its
+SFCs and scripts as the module `%social-wiki` at jsDelivr's copy of `packages/social-wiki/` at that second tag, since
+jsDelivr takes no ref holding a slash. A change here is released by bumping this package's version alone, in its
+package.json and in its entry in the root package-lock.json; its `peerDependencies` name the Infusion it needs, raised
+only when it comes to need something newer. The components it imports, e.g. the block editor, are Infusion's,
+released apart from it as `@fluid-project/fluid-components` and declared to the page as the module `%fluid-components`
+- a published page names them at their own tag, `fluid-components-<version>` (`--components-cdn` to name another root).
+See a-scratch/reports/separately-versioned-components.md.
 
 ## Testing
 

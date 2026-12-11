@@ -68,16 +68,31 @@
          * @param {String} src - Its absolute URL
          * @return {Promise} Resolves once it has run
          */
-        // The directory within Infusion of what the extension loads into a page from the site's copy of Infusion, which
-        // the site's build publishes for it - see wend's trace.editingFiles
-        bridge.editingDir = "src/components/staticEditing/";
+        // The directory within Infusion's components of what the extension loads into a page from the site's copy of
+        // them, which the site's build publishes for it - see wend's trace.editingFiles
+        bridge.editingDir = "staticEditing/";
+
+        // Where Infusion's components lay within Infusion itself, in a site built before they were released apart, as
+        // @fluid-project/fluid-components - to be dropped once no such site is to be edited
+        bridge.legacyComponentsDir = "src/components/";
 
         /**
-         * Make the URL of a file of Infusion's static editing, in the site's copy of Infusion
+         * Find the root of the site's copy of Infusion's components - the module `fluid-components` its pages declare,
+         * or else, for a site built before they were released apart from Infusion, their directory within Infusion
+         * @param {Object} migration - The page's migration record - `framework.root` and `modules`, its URLs absolute
+         * @return {String} The URL of the components' root, ending in "/"
+         */
+        bridge.componentsRootOf = function (migration) {
+            const declared = migration.modules && migration.modules["fluid-components"];
+            return declared ? declared.replace(/\/?$/, "/") : migration.framework.root + bridge.legacyComponentsDir;
+        };
+
+        /**
+         * Make the URL of a file of Infusion's static editing, in the site's copy of Infusion's components
          * @param {String} file - Its path within bridge.editingDir, e.g. "js/fluid-zip.js"
          * @return {String} Its URL
          */
-        bridge.editingFile = file => bridge.frameworkRoot + bridge.editingDir + file;
+        bridge.editingFile = file => bridge.componentsRoot + bridge.editingDir + file;
 
         /**
          * Decode base64 into bytes
@@ -216,14 +231,16 @@
          * Nothing is run: each is preloaded, and the YAML parser imported, ahead of the step which uses it
          * @param {Object} request - The request
          * @param {String} request.frameworkRoot - The URL of the root of the site's copy of Infusion
+         * @param {String} request.componentsRoot - The URL of the root of the site's copy of Infusion's components - see
+         * bridge.componentsRootOf
          * @param {String} [request.model] - The URL of the page's slice of the site's model
          * @param {Boolean} [request.blockEditor] - Whether the block editor will be loaded
          * @param {String} [request.yaml] - The URL of the YAML parser's entry point
          * @param {String[]} [request.scripts] - Further scripts to be loaded, e.g. those of the site's markdown renderer and
          * its copy of Infusion - any the page holds already are passed over
          */
-        bridge.prefetch = function ({frameworkRoot, model, blockEditor, yaml, scripts: further = []}) {
-            const editing = file => frameworkRoot + bridge.editingDir + file;
+        bridge.prefetch = function ({frameworkRoot, componentsRoot, model, blockEditor, yaml, scripts: further = []}) {
+            const editing = file => componentsRoot + bridge.editingDir + file;
             const scripts = [...further, editing("js/fluid-withEditing.js"), frameworkRoot + "src/lib/fluid-lint/fluid-lint.js", editing("js/fluid-staticEditing.js"),
                 ...blockEditor ? [editing("js/fluid-markdownSerializer.js")] : []];
             const fetched = [...model ? [model] : [], editing("sfc/fluid-sourceView.vue"), editing("sfc/fluid-staticEditor.vue"),
@@ -520,7 +537,7 @@
          */
         bridge.bindResizeBar = async function ({bar, panel}) {
             if (!bridge.resizeBar) {
-                fluid.loadImportMap({"fluid.resizeBar": {path: bridge.frameworkRoot + "src/components/sfc/fluid-resizeBar.vue"}}, document);
+                fluid.loadImportMap({"fluid.resizeBar": {path: bridge.componentsRoot + "sfc/fluid-resizeBar.vue"}}, document);
                 await fluid.cell.waitFor(fluid.subscribeDocToInjections("fluid.resizeBar", document));
                 bridge.resizeBar = fluid.resizeBar({
                     before: document.body,
@@ -684,6 +701,7 @@
         bridge.migrate = async function ({migration, model, blocks, blockEditor, renderer, widgets}) {
             if (!bridge.migrated) {
                 bridge.frameworkRoot = migration.framework.root;
+                bridge.componentsRoot = bridge.componentsRootOf(migration);
                 bridge.migrated = (async function () {
                     if (!window.wendPageBoot || !window.wendPageBoot.booted) {
                         // A page holding an Infusion other than the one the site publishes can't host a second -

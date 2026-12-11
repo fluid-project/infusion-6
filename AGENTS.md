@@ -69,10 +69,14 @@ When something updates, re-renders or turns over unexpectedly, ask the graph why
    an explicit instruction to do so. An ambiguous request is not an instruction - ask first
 
 ## Bumping versions
+ - Infusion is the framework alone. Its components and in-browser editor are released apart, as
+   `@fluid-project/fluid-components` in packages/fluid-components, and social.wiki's pages as
+   `@fluid-project/social-wiki` - a change to one of them bumps that package alone, unless it needs a change to the
+   framework, when Infusion is bumped too and the package's `peerDependencies` raised to name that release
  - When bumping Infusion's version, update it in all of these together: `version` in package.json, the two entries for
    infusion-6 itself at the head of package-lock.json, and the version held in source, `fluid.version` in
    src/framework/core/js/FluidCore.js, e.g. `fluid.version = "Infusion 6.7.10";`
- - The versions of the packages beneath packages/, e.g. wend and wend-theme-beautiful, are each bumped in its own
+ - The versions of the packages beneath packages/, e.g. wend, wend-theme-beautiful, fluid-components and social-wiki, are each bumped in its own
    package.json and in its entry in the root package-lock.json, and the extension's in extension/edit-in-infusion/manifest.json
 
 ## Commit messages

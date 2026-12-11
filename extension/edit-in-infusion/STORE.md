@@ -54,8 +54,9 @@ edits to the sites' GitHub repositories.
 
 The extension runs none in its own contexts - its service worker, its content script and its pages are all in the
 package. To edit a page exactly as the site's build renders it, it asks the page to load *the site's own* published
-scripts - its markdown renderer and its copy of Infusion, which the page's provenance record names, and which holds
-the editing panel itself, Infusion's `src/components/staticEditing/` - into the page's own context, as the site's
+scripts - its markdown renderer, its copy of Infusion, and its copy of Infusion's components, which the page's
+provenance record names, and which hold the editing panel itself, `staticEditing/` of Infusion's components - into the
+page's own context, as the site's
 pages themselves load them. These run with the page's privileges, not the extension's, and never see the user's token
 or the extension's storage: they ask the content script, by DOM events, for what only the extension may do, which it
 answers only on the repository the page names, and every commit is shown to the user, with its change, in a window of

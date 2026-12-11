@@ -1,0 +1,19 @@
+{
+    "name": "@fluid-project/fluid-components",
+    "version": "1.0.0",
+    "publishConfig": {
+        "access": "public"
+    },
+    "description": "Infusion 6's components, released apart from the framework - static editing and the block editor, the in-browser editor, askAnything, the resize bar, layer picker, live example and tooltip",
+    "license": "(BSD-3-Clause OR ECL-2.0)",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/fluid-project/infusion-6.git",
+        "directory": "packages/fluid-components"
+    },
+    "//cdnTagged": "A published page may load this package by path from jsDelivr's copy of this repository, at the tag fluid-components-<version> which a release makes beside @fluid-project/fluid-components@<version> - see scripts/releaseAssets.js cdnTagOf",
+    "cdnTagged": true,
+    "peerDependencies": {
+        "infusion-6": ">=6.10.0"
+    }
+}

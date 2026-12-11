@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+        <title>FluidSelfDocument.js Tests</title>
+        <!-- First of the page's scripts, as FluidBoot.js writes it, so that it notes what is parsed -->
+        <script src="../../../../src/framework/core/js/FluidSelfDocument.js"></script>
+
+        <link rel="stylesheet" media="screen" href="../../../lib/qunit/css/qunit.css" />
+        <script type="text/markdown" id="material"># A heading
+        </script>
+        <style id="styles">.thing { color: red; }</style>
+        <script data-fluid-boot-written="">"use strict";</script>
+        <script data-test-trace="">"use strict";</script>
+        <fluid-sfc layer="fluid.tests.inline"><template><p>Inline</p></template></fluid-sfc>
+        <fluid-import src="%fluid-tests/sfc/fluid-tests-imported.vue"></fluid-import>
+
+        <script src="../../../lib/qunit/js/qunit.js"></script>
+
+        <script src="../js/FluidSelfDocumentTests.js"></script>
+    </head>
+    <body>
+    <div id="qunit"></div>
+    <div id="qunit-fixture"></div>
+    <div class="rendered" data-state="as-parsed">Content written into this is not the page's</div>
+    </body>
+</html>

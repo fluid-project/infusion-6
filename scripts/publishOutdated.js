@@ -12,7 +12,9 @@
 //    scripts/zipExtension.js.
 // Each is then tagged at HEAD - Infusion by its bare version, e.g. "6.6.0", as its releases always have been, a
 // workspace by name and version, e.g. "@fluid-project/wend@1.0.0", as lerna names them, and the extension as
-// "edit-in-infusion@<version>" - the tag pushed to origin, and a GitHub release made of it. The extension's release
+// "edit-in-infusion@<version>" - the tag pushed to origin, and a GitHub release made of it. A workspace declaring
+// `cdnTagged`, served by a CDN by path from this repository, e.g. social-wiki, is also tagged without its scope, e.g.
+// "social-wiki-0.3.0", a tag pushed with no release of its own - see releaseAssets.cdnTagOf. The extension's release
 // carries the zip as its asset edit-in-infusion.zip, and is marked the repository's latest, the others not - so that
 // https://github.com/fluid-project/infusion-6/releases/latest/download/edit-in-infusion.zip is always the latest
 // extension, and .../releases/download/edit-in-infusion@<version>/edit-in-infusion.zip a given one. Since a tag must
@@ -183,6 +185,32 @@ const tagAndRelease = function (release) {
     return true;
 };
 
+/**
+ * Tag HEAD with a package's CDN tag, should it declare one - see releaseAssets.cdnTagOf - and, unless --no-github,
+ * push it. It carries no GitHub release of its own, which its package's tag carries. A tag which exists already,
+ * naming HEAD, is reused
+ * @param {Object} pkg - The package's package.json
+ * @return {String|null} The tag, or null if the package declares none
+ */
+const tagForCdn = function (pkg) {
+    const tag = releaseAssets.cdnTagOf(pkg);
+    if (tag !== null) {
+        if (tagExists(tag)) {
+            console.log("Reusing the tag " + tag + ", which names HEAD");
+        } else if (tagCommit(tag) !== null) {
+            run("git", ["fetch", "origin", "refs/tags/" + tag + ":refs/tags/" + tag]);
+            console.log("Reusing the tag " + tag + " from origin, which names HEAD");
+        } else {
+            run("git", ["tag", "-a", tag, "-m", pkg.name + " " + pkg.version + ", as a CDN serves it by path"]);
+            console.log("Tagged " + tag);
+        }
+        if (github && !remoteTagExists(tag)) {
+            run("git", ["push", "origin", "refs/tags/" + tag]);
+        }
+    }
+    return tag;
+};
+
 const rootPackage = readPackage(".");
 
 // fluid.version, in FluidCore.js, names the version of Infusion, so that it can be inspected programmatically
@@ -256,7 +284,8 @@ if (outdated.length === 0 && !extensionOutdated) {
             throw new Error("The working tree has changes not committed, so a tag of HEAD would not name what is released - " +
                 "commit them, or pass --no-tag:\n" + dirty);
         }
-        const tags = [...outdated.map(({dir, pkg}) => tagOf(dir, pkg)), ...(extensionOutdated ? [extensionTag] : [])];
+        const tags = [...outdated.flatMap(({dir, pkg}) => [tagOf(dir, pkg), releaseAssets.cdnTagOf(pkg)].filter(tag => tag !== null)),
+            ...(extensionOutdated ? [extensionTag] : [])];
         // A tag existing already is reused if it names HEAD - as when the other kind of release was made of it
         const head = run("git", ["rev-parse", "HEAD"]);
         const clashing = tags.filter(tag => {
@@ -279,6 +308,7 @@ if (outdated.length === 0 && !extensionOutdated) {
                 tagAndRelease({tag, title: pkg.name + " " + pkg.version, latest: false, assets: [],
                     notes: "Published to npm as https://www.npmjs.com/package/" + pkg.name + "/v/" + pkg.version});
                 tagged.push(tag);
+                tagged.push(...[tagForCdn(pkg)].filter(cdnTag => cdnTag !== null));
             }
         } else {
             const tarball = releaseAssets.pack(dir);
@@ -289,6 +319,7 @@ if (outdated.length === 0 && !extensionOutdated) {
                     notes: "Install by URL, as a dependency in package.json:\n\n    \"" + pkg.name + "\": \"" + url + "\"\n\n" +
                         "or point a site at this release and its fellows with Infusion's scripts/useRelease.js"});
                 tagged.push(tag);
+                tagged.push(...[tagForCdn(pkg)].filter(cdnTag => cdnTag !== null));
                 if (!github) {
                     console.log("To release it: gh release create " + tag + " --verify-tag --latest=false " + path.relative(root, tarball));
                 }

@@ -192,6 +192,10 @@
                 edit.ask({
                     op: "prefetch",
                     frameworkRoot: absolute(migration.framework.root),
+                    // As bridge.componentsRootOf finds it - a site built before Infusion's components were released
+                    // apart holds them within its copy of Infusion
+                    componentsRoot: migration.modules && migration.modules["fluid-components"] ?
+                        absolute(migration.modules["fluid-components"]) : absolute(migration.framework.root) + "src/components/",
                     model: edit.provenance.model && absolute(edit.provenance.model),
                     blockEditor: (edit.provenance.blocks || []).length > 0,
                     yaml: renderers.pages && renderers.pages.yaml && absolute(renderers.pages.yaml),

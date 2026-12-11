@@ -38,9 +38,11 @@ host up front. See [STORE.md](STORE.md) for publishing to the Chrome Web Store.
 | `js/github.js` | Signing in by GitHub's device flow; reading and compare-and-swap writing of files through GitHub's API; making a variant of a site |
 | `icons/` | The extension's icons, from Infusion's logo |
 
-What runs in the page's world beside the bridge is Infusion's, from `src/components/staticEditing/`, which the site's
-build publishes with its copy of Infusion (see `editingFiles` in wend's `js/trace.js`), so that a page is edited by the
-Infusion it was built with:
+What runs in the page's world beside the bridge is Infusion's, from `staticEditing/` of Infusion's components,
+`@fluid-project/fluid-components`, which the site's build publishes beside its copy of Infusion and declares to its
+pages as the module `fluid-components` (see `editingFiles` in wend's `js/trace.js`), so that a page is edited by the
+Infusion it was built with. A site built before the components were released apart holds them in its copy of Infusion,
+at `src/components/`, where the bridge looks for them should the page declare no such module (`bridge.componentsRootOf`):
 - `sfc/fluid-staticEditor.vue` - the panel, `fluid.staticEditor`, with the styles of the claims it marks on the page.
   Its logic is `js/fluid-staticEditing.js`, `fluid.staticEditing`, and its source view `sfc/fluid-sourceView.vue`, a
   CodeMirror 6 editor using Infusion's one copy of CodeMirror 6, `fluid.codemirror6`, the bundle of fluid-lint in

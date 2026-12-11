@@ -4,14 +4,28 @@ const fluid = {};
 
 
 
-    fluid.version = "Infusion 6.1.0";
+    fluid.version = "Infusion 6.10.0";
 
     // Export this for use in environments like node.js, where it is useful for
     // configuring stack trace behaviour
     fluid.Error = Error;
 
-    fluid.global = fluid.global || typeof window !== "undefined" ?
-        window : typeof self !== "undefined" ? self : {};
+    fluid.global = fluid.global || (typeof window !== "undefined" ?
+        window : typeof self !== "undefined" ? self : {});
+
+    fluid._isLogging = false;
+
+    fluid.isLogging = () => fluid._isLogging;
+
+    fluid.setLogging = function (enabled) {
+        fluid._isLogging = enabled;
+    };
+
+    fluid.log = function (...args) {
+        if (fluid._isLogging) {
+            console.log.apply(console, args);
+        }
+    };
 
     /**
      * Check whether the argument is a primitive type
@@ -35,17 +49,6 @@ const fluid = {};
     fluid.makeArray = function (arg) {
         return arg === null || arg === undefined ? [] :
             fluid.isPrimitive(arg) || typeof arg[Symbol.iterator] !== "function" ? [arg] : [...arg];
-    };
-
-    /** Determines whether the supplied object can be treated as an array (primarily, by iterating over numeric keys bounded from 0 to length).
-     * The strategy used is an optimised approach taken from an earlier version of jQuery - detecting whether the toString() version
-     * of the object agrees with the textual form [object Array]
-     *
-     * @param {any} totest - The value to be tested
-     * @return {Boolean} `true` if the supplied value is an array
-     */
-    fluid.isArrayable = function (totest) {
-        return Boolean(totest) && (Object.prototype.toString.call(totest) === "[object Array]");
     };
 
     /**
@@ -74,6 +77,22 @@ const fluid = {};
             array.push.apply(array, topush);
         } else {
             array.push(topush);
+        }
+    };
+
+    /**
+     * Iterates over the properties of an object, invoking a provided function for each item.
+     *
+     * @param {Object} source - The object or array to iterate over. If `null` or `undefined`, the function does nothing.
+     * @param {Function} func - The function to be invoked for each item. It is called with two arguments:
+     *   - `value` (any): The value of the current property or element.
+     *   - `key` (String|Number): The key of the current property.
+     */
+    fluid.each = function (source, func) {
+        if (source) {
+            for (const key in source) {
+                func(source[key], key);
+            }
         }
     };
 
@@ -124,6 +143,8 @@ const fluid = {};
      * @property {String} message - A human-readable message describing the cause.
      * @property {String} variety - The variety assigned to the cause (e.g., "error", "config", "pending").
      * @property {String} [site] - An optional site associated with the cause of unavailability
+     * @property {String} [hint] - An optional hint towards correcting the cause, e.g. explaining a commonly
+     *   misunderstood construct which may be responsible for it
      */
 
     /**
@@ -146,7 +167,7 @@ const fluid = {};
      */
     fluid.upgradeCause = function (cause, defaultVariety) {
         const upCause = typeof(cause) === "string" ? {message: cause} :
-            cause instanceof Error ? {message: cause.message, error: cause, variety: "error"} : cause;
+            cause instanceof Error ? {message: cause.message, error: cause, variety: "error"} : {...cause};
         if (!upCause.variety) {
             upCause.variety = defaultVariety;
         }
@@ -158,7 +179,7 @@ const fluid = {};
      * Each cause's message is included, separated by newlines.
      *
      * @param {UnavailableCause[]} causes - An array of cause records explaining the unavailability.
-     * @return {string} A formatted string listing all cause messages.
+     * @return {String} A formatted string listing all cause messages.
      */
     fluid.formatCauses = function (causes) {
         return "Value is unavailable - causes are:\n" + causes.map(cause => cause.message).join("\n");
@@ -175,12 +196,15 @@ const fluid = {};
      * @return {Unavailable} The annotated instance.
      */
     fluid.applyUnavailable = function (instance, cause = {}, variety = "error") {
-        if (fluid.isArrayable(cause)) {
+        if (!(variety in fluid.unavailablePriority)) {
+            throw ({message: "Unrecognised unavailable variety " + variety});
+        }
+        if (Array.isArray(cause)) {
             instance.causes = cause.map(oneCause => fluid.upgradeCause(oneCause, variety));
             instance.variety = instance.causes.reduce((acc, {variety}) => {
                 const priority = fluid.unavailablePriority[variety];
                 return priority > acc.priority ? {variety, priority} : acc;
-            }, {priority: -1}).variety;
+            }, {variety, priority: -1}).variety;
             instance.message = fluid.formatCauses(instance.causes);
         } else {
             const upCause = fluid.upgradeCause(cause, variety);
@@ -198,7 +222,7 @@ const fluid = {};
      * @param {String} [variety="error"] - The variety of unavailable value:
      * * "error" indicates a syntax or structural issue that needs design intervention.
      * * "config" indicates the value is not available because it has been configured away
-     * * "I/O" indicates pending I/O - a stale value may be stored at `staleValue` representing a previous evaluation
+     * * "pending" indicates pending I/O - a stale value may be stored at `staleValue` representing a previous evaluation
      * @return {Unavailable} A marker of type "Unavailable".
      */
     fluid.unavailable = function (cause = {}, variety = "error") {
@@ -269,13 +293,19 @@ const fluid = {};
         return !existing ? fresh : fluid.unavailable(fluid.unavailableToCauses(existing).concat(fluid.unavailableToCauses(fresh)));
     };
 
-    fluid.missingPolicies = {
-        unavailable: (root, path) => fluid.unavailable({
-            message: `Path ${path} was not found`,
-            // TODO: Upgrade incoming data so that it always comes with a full site cursor
-            site: root
-        }),
-        error: (root, path) => fluid.fail("Path ", path, " was not found in model ", root)
+    /**
+     * Merges multiple results into a single unavailable object.
+     * @param {Array} values - An array of values to check for unavailability
+     * @return {Unavailable|null} unavailable - The merged unavailable result, or null if no supplied values were unavailable
+     */
+    fluid.mergeUnavailables = function (values) {
+        let unavailable = null;
+        values.forEach(result => {
+            if (fluid.isUnavailable(result)) {
+                unavailable = fluid.mergeUnavailable(unavailable, result);
+            }
+        });
+        return unavailable;
     };
 
     /** Support for traversing substrate via string paths **/
@@ -331,6 +361,18 @@ const fluid = {};
     fluid.pathToSegs = function (path) {
         return fluid.isPrimitive(path) ? fluid.parsePath(path) : path;
     };
+
+    fluid.missingPolicies = {
+        unavailable: (root, path) => {
+            return fluid.unavailable({
+                message: `Path ${path} was not found`,
+                // TODO: Upgrade incoming data so that it always comes with a full site cursor
+                site: root
+            });
+        },
+        error: (root, path) => fluid.fail("Path ", path, " was not found in model ", root)
+    };
+
 
     /**
      * Retrieve the value at a specified path within a nested object structure.

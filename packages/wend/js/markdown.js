@@ -123,7 +123,7 @@
     };
 
     // The layer of the live examples which a fence marked "live" renders as - Infusion's, see
-    // src/components/sfc/fluid-liveExample.vue in Infusion 6
+    // sfc/fluid-liveExample.vue in Infusion 6's components, @fluid-project/fluid-components
     wendMarkdown.liveExampleLayer = "fluid.liveExample";
 
     // The kinds of code a live example takes, by the language of its fence

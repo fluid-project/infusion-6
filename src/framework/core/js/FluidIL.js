@@ -688,8 +688,8 @@ const $fluidILScope = function (fluid) {
      * recent activation of its template omitted because they had been removed, written alongside `templateJointNames`, so
      * that the next activation inserts afresh the element of any which has returned
      *
-     * Members written by the editor, in src/framework/edit:
-     * @property {Object<String, Boolean>} [renderPass] - For the editor's substrate tree, the paths of the components already
+     * Members written by a tool inspecting the substrate, e.g. the in-browser editor:
+     * @property {Object<String, Boolean>} [renderPass] - For a tool's tree of the substrate, the paths of the components already
      * visited in its current rendering, reset by `fluid.substrateTree.rootEntries` and written by
      * `fluid.substrateTree.componentToEntry`, so that a circular path to a component is detected rather than followed
      */

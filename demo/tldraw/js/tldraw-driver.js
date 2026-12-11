@@ -665,7 +665,7 @@ const deleteWidgetLayer = function (editor, layerName) {
 
 /**
  * The dropdown listing widget layers, each of which may be chosen, or deleted through a trash can at its right -
- * Infusion's own fluid.layerPicker (src/components/sfc/fluid-layerPicker.vue), as the editing panel of a wend site
+ * Infusion's own fluid.layerPicker (packages/fluid-components/sfc/fluid-layerPicker.vue), as the editing panel of a wend site
  * shows it too, hosted here in React. The layers and the choice are given to it as cells, which are set as they change
  * @param {Object} props - The React props
  * @param {String[]} props.layers - The names of the layers listed
