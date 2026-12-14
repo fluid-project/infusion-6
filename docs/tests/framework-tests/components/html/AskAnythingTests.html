@@ -22,7 +22,8 @@
 
         <!-- The panel alone, as any host imports it - no host of its own is loaded, so that it is shown to need none -->
         <fluid-module id="infusion-6" src="../../../../"></fluid-module>
-        <fluid-import src="%infusion-6/src/components/askAnything/fluid-askAnything.vue"></fluid-import>
+        <fluid-module id="fluid-components" src="../../../../packages/fluid-components/"></fluid-module>
+        <fluid-import src="%fluid-components/askAnything/fluid-askAnything.vue"></fluid-import>
 
         <script src="../js/AskAnythingTests.js"></script>
     </head>

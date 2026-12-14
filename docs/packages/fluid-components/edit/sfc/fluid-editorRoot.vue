@@ -2,7 +2,8 @@
 "use strict";
 
 fluid.def("fluid.editorRoot", {
-    $layers: "fluid.resolveRoot",
+    // Filters templates whilst it edits the page itself - see fluid.templateFilter
+    $layers: ["fluid.resolveRoot", "fluid.templateFilter"],
     view: {
         $component: {
             $layers: "fluid.sfcTemplateViewComponent"
@@ -27,6 +28,7 @@ fluid.def("fluid.editorRoot", {
     },
     inspectingSite: null,
     selfEditing: false,
+    filtering: "{self}.selfEditing",
 
     animateInspectOverlay: {
         $effect: {
@@ -159,7 +161,7 @@ fluid.def("fluid.editorRoot", {
             args: ["{self}", "{self}.inspectingSite"]
         }
     },
-    filterForSelfEditing: {
+    filterTemplate: {
         $method: {
             func: "fluid.filterForSelfEditing",
             args: ["{0}:vTree", "{1}:component", "{self}", "{colourManager}.layerColours"]

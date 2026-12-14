@@ -150,6 +150,40 @@ QUnit.test("Bidirectional tests - three nodes, circularly linked", assert => {
     assert.nearEqual(kelvinCell.get(), 373.15, "Spread from Fahrenheit to Kelvin");
 });
 
+QUnit.test("Bidirectional tests - three nodes in a cycle whose relations disagree", assert => {
+    // Going round A -> B -> C -> A adds 1, so no state satisfies every relation. Each change comes back round to the
+    // cell it started from with a different value - the cycle must be stopped, and the disagreement reported
+    const a = fluid.cell(1, {name: "A"}), b = fluid.cell(undefined, {name: "B"}), c = fluid.cell(undefined, {name: "C"});
+    let evaluations = 0;
+    const relate = (from, to, offset) => to.computed(value => {
+        evaluations++;
+        return value + offset;
+    }, [from]);
+    relate(a, b, 1);
+    relate(b, a, -1);
+    relate(b, c, 1);
+    relate(c, b, -1);
+    relate(c, a, -1);
+    relate(a, c, 1);
+    const logged = [];
+    const oldReport = fluid.cell.reportCycle;
+    fluid.cell.reportCycle = message => logged.push(message);
+    const effects = [a, b, c].map(cell => fluid.cell.effect(() => {}, [cell], {name: "effect on " + cell.name}));
+    try {
+        fluid.cell.stabilize();
+        a.set(10);
+        fluid.cell.stabilize();
+    } finally {
+        fluid.cell.reportCycle = oldReport;
+        effects.forEach(effect => effect.dispose());
+    }
+    assert.ok(evaluations < 30, "The cycle is stopped after a few traversals: " + evaluations + " evaluations");
+    assert.ok(logged.length > 0 && logged.every(line => line.startsWith("Relations in a cycle disagree")),
+        "The disagreement is reported");
+    assert.ok([a, b, c].some(cell => fluid.isUnavailable(cell.get()) && cell.get().message.includes("came back round")),
+        "A cell in the cycle holds an unavailable value explaining the disagreement");
+});
+
 /**
  * Construct a bidirectional pair whose reverse leg is a dynamic dependency, only discovered part way through the
  * update which traverses its forward leg. B is computed from A and a further source X. A is computed from `seed`

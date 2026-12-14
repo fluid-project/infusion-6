@@ -22,7 +22,7 @@
 fluid.def("fluid.demos.inspector", {
     $layers: "fluid.topLevelWidget",
     $importMap: {
-        "fluid.resizeBar": "%infusion-6/src/components/sfc/fluid-resizeBar.vue"
+        "fluid.resizeBar": "%fluid-components/sfc/fluid-resizeBar.vue"
     },
     preferredSize: {
         w: 760,
@@ -1104,7 +1104,7 @@ fluid.demos.inspector.unbindEditor = function (holder) {
 <!-- The source positions of the definitions written by layers, by which a component declared inline is located in its
      layer's text, as fluid.editor's goToRef locates a reference -->
 <script src="%infusion-6/src/lib/lezer/lezer-javascript-browser.js" data-fl-scope="global"></script>
-<script src="%infusion-6/src/framework/edit/js/defMaps.js"></script>
+<script src="%fluid-components/edit/js/defMaps.js"></script>
 
 <template>
     <div class="fl-inspector">

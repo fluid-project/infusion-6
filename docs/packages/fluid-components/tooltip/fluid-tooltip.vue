@@ -1,5 +1,5 @@
 <!-- Tooltips which follow the pointer, placed by Popper lite. Popper is loaded as a global, as its UMD build defines it -->
-<script src="../../lib/popper/popper-lite.min.js" data-fl-scope="global"></script>
+<script src="%infusion-6/src/lib/popper/popper-lite.min.js" data-fl-scope="global"></script>
 <script>
 /*
 Copyright 2017-2026 Antranig Basman

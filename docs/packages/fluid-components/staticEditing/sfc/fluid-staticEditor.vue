@@ -407,7 +407,7 @@ fluid.def("fluid.staticEditor", {
 .fluid-edit-label-published { background: var(--fluid-edit-published); }
 
 /* The panel is docked beside the page's <body>, outside it - as Infusion's full-page editor docks its own, see
-   src/framework/edit/css/FluidEdit.css - so that the page's layout is disturbed as little as possible, and its
+   edit/css/FluidEdit.css - so that the page's layout is disturbed as little as possible, and its
    scrollbar is drawn beside its own content. Whilst the panel is shown, the root element lays out the body, the resize
    bar setting off the panel (Infusion's fluid.resizeBar, see fluid.staticEditing.dock) and the panel side
    by side; the body scrolls within its share. A fixed element of the page is laid out within the body, which contains

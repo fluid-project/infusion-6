@@ -1,5 +1,5 @@
 <!-- snarkdown, which renders the markdown, as the global it declares -->
-<script src="../../lib/snarkdown/snarkdown.umd.js" data-fl-scope="global"></script>
+<script src="%infusion-6/src/lib/snarkdown/snarkdown.umd.js" data-fl-scope="global"></script>
 
 <script>
 "use strict";

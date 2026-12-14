@@ -8,7 +8,7 @@ QUnit.module("fluid.resizeBar Tests");
 
 QUnit.config.reorder = false;
 
-fluid.tests.resizeBar.url = new URL("../../../../src/components/sfc/fluid-resizeBar.vue", document.location.href).href;
+fluid.tests.resizeBar.url = new URL("../../../../packages/fluid-components/sfc/fluid-resizeBar.vue", document.location.href).href;
 
 /**
  * Fetch and load the resize bar's SFC, and subscribe the current document to its injections. Loading happens only once

@@ -1682,6 +1682,58 @@ QUnit.test("Verbatim markup with component islands", function (assert) {
     that.destroy();
 });
 
+fluid.def("fluid.tests.canonizedContent", {
+    $layers: "fluid.component",
+    html: "<p class=\"a\">abc</p><p class=\"b\">def</p>",
+    canonizer: "fluid.tests.canonizeText",
+    view: {
+        $component: {
+            $layers: "fluid.templateViewComponent",
+            verbatim: true,
+            template: "{$parent}.html",
+            canonizer: "{$parent}.canonizer"
+        }
+    }
+});
+
+// A canonizer for the test - an element's tag and its text, whitespace collapsed and trimmed, as markdown would read it
+fluid.tests.canonizeText = node => node.nodeType === 1 ? node.tagName + ":" + node.textContent.replace(/\s+/g, " ").trim() : "";
+
+QUnit.test("Nodes equivalent under their parent's canonizer are kept as they stand", function (assert) {
+    const container = qs(".container");
+    const that = fluid.tests.canonizedContent({container});
+    fluid.cell.stabilize();
+    const a = qs(".a", container), b = qs(".b", container);
+    const typed = a.firstChild;
+    // As typed in place - a space ending the block, which its source cannot hold
+    typed.nodeValue = "abc ";
+    that.html = "<p class=\"a\">abc</p><p class=\"b\">deg</p>";
+    fluid.cell.stabilize();
+    assert.equal(qs(".a", container), a, "The block equivalent to its rendering is the same element");
+    assert.equal(a.firstChild, typed, "Its text node is the same node");
+    assert.equal(typed.nodeValue, "abc ", "What it holds beyond its source is kept");
+    assert.equal(qs(".b", container), b, "The block which differs is reused");
+    assert.equal(b.textContent, "deg", "... and patched to its rendering");
+
+    // A node made outside the rendering, e.g. by an editor making a word bold, kept and adopted as the rendering's own
+    const strong = document.createElement("strong");
+    strong.appendChild(document.createTextNode("abc"));
+    a.replaceChildren(strong);
+    that.html = "<p class=\"a\"><strong>abc</strong></p><p class=\"b\">deg</p>";
+    fluid.cell.stabilize();
+    assert.equal(a.firstChild, strong, "The element made outside the rendering is kept");
+    assert.ok(strong.flOwned && strong.firstChild.flOwned, "... and adopted, with its contents, as the rendering's own");
+
+    // The canonizer withdrawn, e.g. as a block editor stops editing in place - the view renders afresh, its blocks patched
+    // to what the template renders
+    typed.nodeValue = "abc ";
+    a.replaceChildren(typed);
+    that.canonizer = null;
+    fluid.cell.stabilize();
+    assert.equal(qs(".a", container).textContent, "abc", "Without a canonizer, the block is patched to its rendering");
+    that.destroy();
+});
+
 fluid.def("fluid.tests.templateIslands", {
     $layers: "fluid.component",
     view: {

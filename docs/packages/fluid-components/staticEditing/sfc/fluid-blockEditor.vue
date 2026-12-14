@@ -32,8 +32,29 @@ fluid.def("fluid.blockEditor", {
     blockEditing: false,
     // The top-level blocks of the source, each with its lines in the whole file
     blocks: "$compute:fluid.blockEditor.segment({self}.editSource, {self}.renderer)",
-    bindBlocks: "$effect:fluid.blockEditor.bind({self}, {self}.view.container, {self}.editedHtml, {self}.blocks, {self}.blockEditing)"
+    // The source and renderer are supplied with the blocks made from them, since the binding is applied a frame later,
+    // when the component may be turning over and its members unavailable to read
+    bindBlocks: "$effect:fluid.blockEditor.bind({self}, {self}.view.container, {self}.editedHtml, {self}.blocks, {self}.blockEditing, {self}.editSource, {self}.renderer)",
+    view: {
+        $component: {
+            // Whilst its blocks are edited in place, a block which is equivalent to its source's rendering is kept as it
+            // stands as the source is rendered afresh - e.g. one just committed as it is typed in, keeping its caret, and
+            // anything typed which the markdown cannot hold, e.g. a space ending it. See fluid.isKeptAsItStands
+            canonizer: "$compute:fluid.blockEditor.canonizer({$parent}.blockEditing)"
+        }
+    }
 });
+
+/**
+ * The canonizer by which a block is judged equivalent to its source's rendering, whilst blocks are edited in place - the
+ * same by which a block is judged editable, see fluid.blockEditor.apply
+ * @param {Boolean} on - Whether the blocks are edited in place
+ * @return {String|null} The canonizer's global name, or null
+ */
+fluid.blockEditor.canonizer = on => on ? fluid.blockEditor.canonizerName : null;
+
+// The global name of the canonizer of a block - see fluid.markdownSerializer.canonical
+fluid.blockEditor.canonizerName = "fluid.markdownSerializer.canonical";
 
 /**
  * Announce an edit of a container, as an event dispatched from the container, bubbling - so that a host listening on
@@ -117,11 +138,13 @@ fluid.blockEditor.isInsignificant = node => node.nodeType === 8 || node.nodeType
  * @param {String} html - The HTML it renders, so that binding follows each rendering
  * @param {Object[]} blocks - The blocks of its source
  * @param {Boolean} on - Whether the block is edited in place
+ * @param {String} source - The source the blocks were made from
+ * @param {String} rendererName - The name of the global holding the site's markdown pipeline
  */
-fluid.blockEditor.bind = function (that, container, html, blocks, on) {
+fluid.blockEditor.bind = function (that, container, html, blocks, on, source, rendererName) {
     if (container && !fluid.isUnavailable(container)) {
         // After the rendering of `html` has been patched into the container
-        requestAnimationFrame(() => fluid.blockEditor.apply(that, container, blocks, on));
+        requestAnimationFrame(() => fluid.blockEditor.apply(that, container, blocks, on, source, rendererName));
     }
 };
 
@@ -131,14 +154,18 @@ fluid.blockEditor.bind = function (that, container, html, blocks, on) {
  * @param {Element} container - The element the component renders into
  * @param {Object[]} blocks - The blocks of its source
  * @param {Boolean} on - Whether the block is edited in place
+ * @param {String} source - The source the blocks were made from
+ * @param {String} rendererName - The name of the global holding the site's markdown pipeline
  */
-fluid.blockEditor.apply = function (that, container, blocks, on) {
+fluid.blockEditor.apply = function (that, container, blocks, on, source, rendererName) {
     const record = fluid.blockEditor.records.get(container) || fluid.blockEditor.listen(container);
     record.that = that;
-    record.source = that.editSource;
-    record.renderer = that.renderer;
+    // As the blocks were made - not read from the component, which may be turning over as the frame runs, its members
+    // unavailable, so that reading one would throw and leave the blocks just rendered unmarked, and not editable
+    record.source = source;
+    record.renderer = rendererName;
     // The convention of the markdown, as the site's pipeline declares it - see fluid.blockEditor.serializerOptions
-    record.serializerOptions = fluid.blockEditor.serializerOptions(that.renderer);
+    record.serializerOptions = fluid.blockEditor.serializerOptions(rendererName);
     record.elements = [];
     // Those marked before - which lose their marks, other than being editable, which those still editable keep, since
     // an element made not editable loses the focus, e.g. a block the user has just gone into as the block they left
@@ -155,8 +182,8 @@ fluid.blockEditor.apply = function (that, container, blocks, on) {
         container.classList.remove("fluid-block-empty");
     }
     if (on) {
-        const pipeline = window[that.renderer];
-        const md = fluid.blockEditor.renderer(that.renderer);
+        const pipeline = window[rendererName];
+        const md = fluid.blockEditor.renderer(rendererName);
         const render = markdown => pipeline.renderBody(md, markdown);
         const nodes = [...container.childNodes].filter(node => !fluid.blockEditor.isInsignificant(node));
         let cursor = 0;
@@ -282,11 +309,16 @@ fluid.blockEditor.listen = function (container) {
     });
     // A block which is not edited in place, e.g. one of markup, or a widget, takes no focus - a click on it shows its
     // lines in the source as focusing an editable block does
+    // A link within a block edited in place is not followed, but taken in hand to be edited - see fluid.blockEditor.editLink
     on("click", event => {
         const target = event.target && (event.target.nodeType === 1 ? event.target : event.target.parentElement);
         const element = target ? target.closest("[data-fluid-block]") : null;
-        // The container itself may be marked as a block, e.g. by wend as [data-fluid-block="markdown"]
-        if (event.target === container && container.classList.contains("fluid-block-editing") && fluid.blockEditor.isEmpty(record)) {
+        const link = target ? target.closest("a[href]") : null;
+        const linkBlock = link && container.classList.contains("fluid-block-editing") ? editableOf(link) : null;
+        if (linkBlock) {
+            event.preventDefault();
+            fluid.blockEditor.editLink(record, linkBlock, link);
+        } else if (event.target === container && container.classList.contains("fluid-block-editing") && fluid.blockEditor.isEmpty(record)) {
             fluid.blockEditor.beginParagraph(record);
         } else if (element && element !== container && container.contains(element) && element.getAttribute("data-fluid-block") !== "editable") {
             fluid.blockEditor.announceFocus(record, element);
@@ -905,7 +937,7 @@ fluid.blockEditor.takeInHand = function (record, element) {
 fluid.blockEditor.restoreFocus = function (record) {
     const focus = record.focus;
     const element = focus && record.elements[focus.index];
-    if (element && element.getAttribute("data-fluid-block") === "editable" && record.source === record.that.editSource) {
+    if (element && element.getAttribute("data-fluid-block") === "editable" && record.source === fluid.peekMember(record.that, "editSource")) {
         record.focus = null;
         if (focus.offset === undefined) {
             if (document.activeElement === element) {
@@ -1807,11 +1839,113 @@ fluid.blockEditor.fillSlotById = function (id, markdown) {
     return !!held;
 };
 
-// The floating toolbar, shown over the block in hand - one for the page, made on first use
+// The floating toolbar, shown over the block in hand - one for the page, made on first use. While its link row is open,
+// it holds the selection it acts on, and the link whose address it edits, if the selection lies in one
 fluid.blockEditor.toolbar = {
     element: null,
     record: null,
-    block: null
+    block: null,
+    savedRange: null,
+    link: null
+};
+
+/**
+ * Find the link within a block holding a node, if any
+ * @param {Element} block - The block's element
+ * @param {Node|null} node - The node, e.g. the anchor of the selection
+ * @return {Element|null} The link's element, or null
+ */
+fluid.blockEditor.linkAt = function (block, node) {
+    const element = node && (node.nodeType === 1 ? node : node.parentElement);
+    const link = element ? element.closest("a[href]") : null;
+    return link && block.contains(link) ? link : null;
+};
+
+/**
+ * Open the toolbar's link row, to act on a selection - showing the address of the link it lies in, if any, selected,
+ * ready to be edited and applied
+ * @param {Range|null} range - The selection the row acts on
+ * @param {Element|null} link - The link whose address is edited, or null to make one
+ */
+fluid.blockEditor.toolbar.openLink = function (range, link) {
+    const toolbar = fluid.blockEditor.toolbar;
+    const linkRow = toolbar.element.querySelector(".fluid-block-link");
+    const input = linkRow.querySelector("input");
+    toolbar.savedRange = range;
+    toolbar.link = link;
+    fluid.blockEditor.toolbar.markLinkTarget(range);
+    input.value = link ? link.getAttribute("href") : "";
+    linkRow.hidden = false;
+    input.focus();
+    input.select();
+};
+
+// The name of the highlight marking the text the link row acts on - see fluid.blockEditor.toolbar.markLinkTarget
+fluid.blockEditor.toolbar.linkTargetHighlight = "fluid-block-link-target";
+
+/**
+ * Mark the text the toolbar's link row acts on, whilst it is open - since the focus is then in the row's address, the
+ * document's own selection no longer shows it. Marked by the CSS Custom Highlight API, where the browser offers it,
+ * which writes nothing into the block
+ * @param {Range|null} range - The text, or null to unmark it
+ */
+fluid.blockEditor.toolbar.markLinkTarget = function (range) {
+    const highlights = typeof(CSS) !== "undefined" && CSS.highlights && typeof(Highlight) !== "undefined" ? CSS.highlights : null;
+    if (highlights) {
+        if (range && !range.collapsed) {
+            highlights.set(fluid.blockEditor.toolbar.linkTargetHighlight, new Highlight(range));
+        } else {
+            highlights.delete(fluid.blockEditor.toolbar.linkTargetHighlight);
+        }
+    }
+};
+
+/**
+ * Take in hand a link within a block edited in place, rather than following it - its text selected, and the toolbar's
+ * link row opened, holding its address, ready to be edited and applied
+ * @param {Object} record - The container's record
+ * @param {Element} block - The block's element
+ * @param {Element} link - The link's element
+ */
+fluid.blockEditor.editLink = function (record, block, link) {
+    const toolbar = fluid.blockEditor.toolbar;
+    if (toolbar.block !== block || !toolbar.element || toolbar.element.hidden) {
+        fluid.blockEditor.takeInHand(record, block);
+    }
+    const range = document.createRange();
+    range.selectNodeContents(link);
+    document.getSelection().removeAllRanges();
+    document.getSelection().addRange(range);
+    toolbar.openLink(range.cloneRange(), link);
+};
+
+/**
+ * Apply the address typed into the toolbar's link row - to the link the selection lay in, whose address it changes, or
+ * which it removes should the address be empty, or else by making the selection a link
+ * @param {Object} record - The container's record
+ * @param {Element} block - The block's element
+ * @param {String} href - The address typed
+ */
+fluid.blockEditor.applyLink = function (record, block, href) {
+    const toolbar = fluid.blockEditor.toolbar;
+    const link = toolbar.link && toolbar.link.isConnected && block.contains(toolbar.link) ? toolbar.link : null;
+    const range = toolbar.savedRange;
+    toolbar.link = null;
+    toolbar.savedRange = null;
+    toolbar.markLinkTarget(null);
+    if (link) {
+        if (href) {
+            link.setAttribute("href", href);
+        } else {
+            link.replaceWith(...link.childNodes);
+            block.normalize();
+        }
+        fluid.blockEditor.commit(record, block, {index: +block.dataset.fluidBlockIndex, atEnd: true});
+    } else if (range && href) {
+        document.getSelection().removeAllRanges();
+        document.getSelection().addRange(range);
+        fluid.blockEditor.toggleInline(record, block, "a", {href});
+    }
 };
 
 /**
@@ -1842,7 +1976,6 @@ fluid.blockEditor.toolbar.make = function () {
             event.preventDefault();
         }
     });
-    let savedRange = null;
     bar.addEventListener("click", event => {
         const button = event.target.closest("button");
         const {record, block} = fluid.blockEditor.toolbar;
@@ -1850,25 +1983,32 @@ fluid.blockEditor.toolbar.make = function () {
             const command = button.dataset.command;
             const linkRow = bar.querySelector(".fluid-block-link");
             if (command === "link") {
-                savedRange = document.getSelection().rangeCount > 0 ? document.getSelection().getRangeAt(0).cloneRange() : null;
-                linkRow.hidden = !linkRow.hidden;
-                linkRow.querySelector("input").focus();
+                if (linkRow.hidden) {
+                    const selection = document.getSelection();
+                    const range = selection.rangeCount > 0 ? selection.getRangeAt(0).cloneRange() : null;
+                    fluid.blockEditor.toolbar.openLink(range, fluid.blockEditor.linkAt(block, selection.anchorNode));
+                } else {
+                    linkRow.hidden = true;
+                    fluid.blockEditor.toolbar.markLinkTarget(null);
+                }
             } else if (command === "widget-insert") {
                 const layer = bar.querySelector(".fluid-block-widget").value;
                 if (layer) {
                     fluid.blockEditor.insertWidget(record, block, [layer]);
                 }
             } else if (command === "link-apply") {
-                const href = linkRow.querySelector("input").value.trim();
                 linkRow.hidden = true;
-                if (savedRange && href) {
-                    document.getSelection().removeAllRanges();
-                    document.getSelection().addRange(savedRange);
-                    fluid.blockEditor.toggleInline(record, block, "a", {href});
-                }
+                fluid.blockEditor.applyLink(record, block, linkRow.querySelector("input").value.trim());
             } else {
                 fluid.blockEditor.toggleInline(record, block, command);
             }
+        }
+    });
+    // Enter in the link's address applies it, as Apply does
+    bar.querySelector(".fluid-block-link input").addEventListener("keydown", event => {
+        if (event.key === "Enter") {
+            event.preventDefault();
+            bar.querySelector("[data-command=\"link-apply\"]").click();
         }
     });
     bar.querySelector(".fluid-block-kind").addEventListener("change", event => {
@@ -1922,6 +2062,7 @@ fluid.blockEditor.toolbar.hide = function () {
     if (toolbar.element && !toolbar.element.contains(document.activeElement)) {
         toolbar.element.hidden = true;
         toolbar.block = null;
+        toolbar.markLinkTarget(null);
     }
 };
 
@@ -1934,6 +2075,12 @@ fluid.blockEditor.toolbar.holds = element => !!(element && fluid.blockEditor.too
 </script>
 
 <style>
+/* The text the toolbar's link row acts on, whilst its address is edited - see fluid.blockEditor.toolbar.markLinkTarget */
+::highlight(fluid-block-link-target) {
+    background-color: Highlight;
+    color: HighlightText;
+}
+
 .fluid-block-editing [data-fluid-block="editable"] {
     border-radius: 3px;
     transition: background-color 0.15s, box-shadow 0.15s;

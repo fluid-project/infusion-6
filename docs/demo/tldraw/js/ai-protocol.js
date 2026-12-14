@@ -2,7 +2,7 @@
 
 // What the "Ask me anything" panel converses about in this demo: the widgets hosted in the shapes of a tldraw canvas.
 // The protocol itself - encoding the workspace as PTF, the system prompt, planning, checking and diagnosing the changes
-// the AI sends - is Infusion's own, for any arena (src/components/askAnything/fluid-ai-arena.js). This demo is a *host*
+// the AI sends - is Infusion's own, for any arena (packages/fluid-components/askAnything/fluid-ai-arena.js). This demo is a *host*
 // of an arena, contributing:
 //  - the `shape` part placing each widget on the canvas, and the `canvas` part listing the native shapes beside them,
 //    to the workspace's document, and the planning of the shape parts the AI sends (fluid.tldraw.ai.host);

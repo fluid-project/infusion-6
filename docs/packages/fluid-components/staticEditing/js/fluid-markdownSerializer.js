@@ -196,7 +196,11 @@ const fluidMarkdownSerializerScope = function (fluid) {
 
     /**
      * Render a node canonically, for comparison - its attributes sorted, whitespace collapsed, and the pipeline's
-     * generated nodes, the ids of headings, and the editor's own attributes, disregarded
+     * generated nodes, the ids of headings, and the editor's own attributes, disregarded. Whitespace at the inner edges
+     * of a block, e.g. a space just typed at the end of a paragraph, is disregarded too, since markdown cannot hold it -
+     * two blocks the same markdown is read from are rendered alike. It is the canonizer by which a block as it stands, and
+     * as the source renders it, are judged equivalent - see fluid.blockEditor.apply, and a-scratch/reports/lenses-and-
+     * the-lossy-complement.md
      * @param {Node} node - The node
      * @return {String} The canonical rendering
      */
@@ -208,7 +212,8 @@ const fluidMarkdownSerializerScope = function (fluid) {
             const tag = node.tagName.toLowerCase();
             const attrs = [...node.attributes].filter(attr => !attr.name.startsWith("data-fluid-block") && attr.name !== "contenteditable" &&
                 !(attr.name === "id" && /^h[1-6]$/.test(tag))).map(attr => attr.name + "=" + JSON.stringify(attr.value)).sort();
-            togo = "<" + [tag, ...attrs].join(" ") + ">" + [...node.childNodes].map(fluid.markdownSerializer.canonical).join("") + "</" + tag + ">";
+            const inner = [...node.childNodes].map(fluid.markdownSerializer.canonical).join("");
+            togo = "<" + [tag, ...attrs].join(" ") + ">" + (fluid.markdownSerializer.blockTags.includes(tag) ? inner.trim() : inner) + "</" + tag + ">";
         }
         return togo;
     };

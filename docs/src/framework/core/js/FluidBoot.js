@@ -30,13 +30,19 @@ https://github.com/fluid-project/infusion/raw/main/Infusion-LICENSE.txt
 // makes no requests beyond Infusion's own files.
 // A page with no URL of its own to look above, e.g. a document of social.wiki run in a sandboxed frame, may instead name
 // the moduleOverrides.json5 to be honoured, by the global `fluidModuleOverridesUrl`, set by a script before this one -
-// e.g. only where its host is on the developer's own machine - or set it to null, so that none is looked for. Every module the file names is then overridden: Infusion
+// e.g. only where its host is on the developer's own machine - or set it to null, so that none is looked for. A document
+// of social.wiki may instead mark the script with data-fluid-dev-host, whereupon the file is looked for only at the origin
+// of the window hosting it, should that be on the developer's own machine - see fluidBoot.hostOverridesUrl. Every module
+// the file names is then overridden: Infusion
 // by booting the checkout named in its place, and any other by the root at which its <fluid-module> is acquired - see
 // fluid.acquireModules - recorded as the global `fluidModuleOverrides`.
 // The script may name further files to be loaded after Infusion's own, in order, by data-fluid-scripts - each relative
 // to Infusion's root, or qualified by a module declared earlier in the page, e.g. "%my-module/js/thing.js", so that
 // they too are loaded from any checkout overriding their module:
 //     <script src=".../FluidBoot.js" data-fluid-scripts="src/lib/fluid-lint/fluid-lint.js %my-module/js/thing.js"></script>
+// A page which is its own model, rebuilding its own text from the materials it carries, marks the script with
+// data-fluid-self-document, whereupon FluidSelfDocument.js is loaded before any of Infusion's files, so that it notes
+// what the page parsed before Infusion renders anything - see that file.
 (function () {
     const fluidBoot = {
         moduleName: "infusion-6",
@@ -66,6 +72,12 @@ https://github.com/fluid-project/infusion/raw/main/Infusion-LICENSE.txt
         devModeAttribute: "data-fluid-dev-mode",
         // The attribute naming further files to load after Infusion's own
         scriptsAttribute: "data-fluid-scripts",
+        // The attribute by which a page asks to be a self-document, and the file then loaded first - see FluidSelfDocument.js
+        selfDocumentAttribute: "data-fluid-self-document",
+        selfDocumentPath: "src/framework/core/js/FluidSelfDocument.js",
+        // The attribute by which a document of social.wiki asks that overrides be looked for only at the origin of the
+        // window hosting it - see fluidBoot.hostOverridesUrl
+        devHostAttribute: "data-fluid-dev-host",
         // The attribute marking each element this file writes, so that a page rebuilding its own text from what was
         // parsed may leave them out, as written by its bootstrap rather than by its author
         writtenAttribute: "data-fluid-boot-written"
@@ -155,6 +167,26 @@ https://github.com/fluid-project/infusion/raw/main/Infusion-LICENSE.txt
     };
 
     /**
+     * The moduleOverrides.json5 of the host of a document of social.wiki, should it be on the developer's own machine. Such
+     * a document runs in a sandboxed frame, with no URL of its own, but social.wiki's kernel tells it, before its scripts
+     * run, the origin of the window hosting it, as the first member of the path of its guard (`window.guard.id` - see the
+     * kernel's bridges/graffiti/identity.ts). Where that origin is on this machine - localhost, 127.0.0.1 or [::1], on any
+     * port - the file at its root is named, so that a page published with its modules named at a CDN is previewed with
+     * checkouts the host serves. Hosted anywhere else, e.g. at https://social.wiki, none is named, and no request is made.
+     * @return {String|null} The URL of the file, or null if there is none to look for
+     */
+    fluidBoot.hostOverridesUrl = function () {
+        let origin = null;
+        try {
+            origin = window.guard ? JSON.parse(window.guard.id)[0] : null;
+        } catch (error) {
+            origin = null;
+        }
+        const local = typeof(origin) === "string" && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin);
+        return local ? origin + "/" + fluidBoot.overridesFile : null;
+    };
+
+    /**
      * The roots of the modules a moduleOverrides.json5 names, by module
      * @param {Object} found - The file, as by fluidBoot.findOverrides
      * @return {Object<String, String>} The URL of each module's root, ending in "/", by module name
@@ -223,9 +255,12 @@ https://github.com/fluid-project/infusion/raw/main/Infusion-LICENSE.txt
         const src = script.getAttribute("src");
         const root = src.substring(0, src.length - fluidBoot.bootPath.length);
         const scripts = script.getAttribute(fluidBoot.scriptsAttribute) || "";
-        // A page naming no file, by a null fluidModuleOverridesUrl, has none looked for, e.g. one published to a CDN
-        const found = script.hasAttribute(fluidBoot.devModeAttribute) && window.fluidModuleOverridesUrl !== null ?
-            fluidBoot.findOverrides(root, window.fluidModuleOverridesUrl) : null;
+        const selfDocument = script.hasAttribute(fluidBoot.selfDocumentAttribute);
+        // The file a page names, by fluidModuleOverridesUrl, or by data-fluid-dev-host that of its host, if any
+        const named = window.fluidModuleOverridesUrl === undefined && script.hasAttribute(fluidBoot.devHostAttribute) ?
+            fluidBoot.hostOverridesUrl() : window.fluidModuleOverridesUrl;
+        // A page naming no file, by null, has none looked for, e.g. one published to a CDN
+        const found = script.hasAttribute(fluidBoot.devModeAttribute) && named !== null ? fluidBoot.findOverrides(root, named) : null;
         const modules = found ? fluidBoot.overriddenModules(found) : (window.fluidModuleOverrides || {});
         if (found) {
             // Honoured by fluid.acquireModules, as each <fluid-module> is acquired
@@ -238,13 +273,19 @@ https://github.com/fluid-project/infusion/raw/main/Infusion-LICENSE.txt
             // which serialises it - see FluidView-browser.js - is left as written, for the copy to boot itself
         } else if (overriddenRoot) {
             // The checkout's own copy of this file boots it, declaring its module at its own root. Its script bears no
-            // data-fluid-dev-mode, so that it does not look for overrides again, and names the same further files
-            const named = scripts ? ` ${fluidBoot.scriptsAttribute}="${scripts.replace(/"/g, "&quot;")}"` : "";
-            document.write(`<script src="${overriddenRoot}${fluidBoot.bootPath}"${named} ${written}></script>`);
+            // data-fluid-dev-mode, so that it does not look for overrides again, and names the same further files, and is
+            // a self-document's if this is, so that the checkout's FluidSelfDocument.js is loaded
+            const further = scripts ? ` ${fluidBoot.scriptsAttribute}="${scripts.replace(/"/g, "&quot;")}"` : "";
+            const self = selfDocument ? ` ${fluidBoot.selfDocumentAttribute}=""` : "";
+            document.write(`<script src="${overriddenRoot}${fluidBoot.bootPath}"${further}${self} ${written}></script>`);
         } else {
             // A page written by hydrate.js already holds the module's declaration
             if (!document.querySelector(`fluid-module[id="${fluidBoot.moduleName}"]`)) {
                 document.write(`<fluid-module id="${fluidBoot.moduleName}" src="${root}" ${written}></fluid-module>`);
+            }
+            // First of all, so that it notes what the page parsed before Infusion renders anything
+            if (selfDocument) {
+                document.write(`<script src="${root}${fluidBoot.selfDocumentPath}" ${written}></script>`);
             }
             fluidBoot.files.forEach(file => {
                 document.write(`<script src="${root}${file}" fluid-hydrated="%${fluidBoot.moduleName}" ${written}></script>`);

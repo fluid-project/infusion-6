@@ -1,7 +1,7 @@
 // The bridge through which the "Ask me anything" panel acts on the canvas - gathering the state of the workspace for the
 // AI's prompt, and applying the changes planned from a PTF document it sends back. The steps common to every arena -
 // registering layers, applying changes to a widget in place, and diagnosing the widgets before and after - are
-// Infusion's (src/components/askAnything/fluid-ai-arena.js), whose arena the canvas's widgets form, as children of the
+// Infusion's (packages/fluid-components/askAnything/fluid-ai-arena.js), whose arena the canvas's widgets form, as children of the
 // tldrawHost; what is the canvas's own is the geometry of the shapes hosting them, and their creation and deletion
 // through the editor. The canvas's contributions to the protocol itself are in ai-protocol.js.
 // See FLUID-7022

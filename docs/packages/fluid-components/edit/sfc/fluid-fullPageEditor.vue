@@ -12,7 +12,7 @@ fluid.def("fluid.fullPageEditor", {
         "fluid.editor.historyPane": "%fluid-edit/sfc/fluid-editor-historyPane.vue",
         "fluid.editor.substratePane": "%fluid-edit/sfc/fluid-editor-substratePane.vue",
         "fluid.codemirror": "%fluid-edit/sfc/fluid-codemirror.vue",
-        "fluid.resizeBar": "%infusion-6/src/components/sfc/fluid-resizeBar.vue"
+        "fluid.resizeBar": "%fluid-components/sfc/fluid-resizeBar.vue"
     },
     // Expects: html from creator, and body as container
     editorVisible: false,

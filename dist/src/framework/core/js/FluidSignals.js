@@ -193,6 +193,8 @@ const $fluidSignalsScope = function (fluid) {
      * progress, e.g. by an effect writing a value which one of its sources depends on, which is restored once the update
      * completes rather than being lost when the cell is marked clean - see fluid.cell.updateIfNecessary. A computed cell
      * is only so marked by a change to a source whose value its update has already received
+     * @property {Number} _changeEpoch - The value of fluid.cell.changeEpoch when the cell's value last changed
+     * @property {Number} _changeCount - The number of times the cell's value has changed within that epoch
      * @property {Set<Cell>|null} _receivedThisUpdate - The sources whose values the update in progress has received
      * @property {Boolean} _isEffect - Is this an effect node
      * @property {Boolean} _isQueued - If an effect, are we queued?
@@ -247,6 +249,8 @@ const $fluidSignalsScope = function (fluid) {
         cell.cellId = fluid.cell.cellId++;
         cell._value = initialValue === undefined ? fluid.cell.initialUnavailable : initialValue;
         cell._dirtyFrom = null;
+        cell._changeEpoch = -1;
+        cell._changeCount = 0;
         cell._setCause = null;
         cell._setDuring = null;
         cell._observers = null; // nodes that have us as sources (outgoing links)
@@ -1067,6 +1071,14 @@ const $fluidSignalsScope = function (fluid) {
         cell._value = newValue;
 
         const {equalValues, toPending, fromPending, earlyCutoff} = fluid.cell.notifiableChange(oldValue, newValue, cell._prePendingState, cell);
+        if (!equalValues) {
+            if (cell._changeEpoch === fluid.cell.changeEpoch) {
+                cell._changeCount++;
+            } else {
+                cell._changeEpoch = fluid.cell.changeEpoch;
+                cell._changeCount = 1;
+            }
+        }
         // A cell with an equiv of its own which finds the new value equivalent keeps the value it held, so that its
         // readers, which are not notified, go on reading the identical value
         if (cell.equiv && equalValues && !fluid.isUnavailable(oldValue)) {
@@ -1092,6 +1104,50 @@ const $fluidSignalsScope = function (fluid) {
         if (!fluid.isConfigUnavailable(newValue)) {
             fluid.cell.queueStabilize();
         }
+    };
+
+    /**
+     * Counts the changes to the graph made between successive stabilizations, together with the stabilization which
+     * propagates them - see fluid.cell.checkCycleAgreement. Advanced as each outermost call to fluid.cell.stabilize ends.
+     * @type {Number}
+     */
+    fluid.cell.changeEpoch = 0;
+
+    /**
+     * The number of times a cell's value may change within one epoch, by way of a cycle of relations which leads back
+     * to it, before the relations are judged to disagree - see fluid.cell.checkCycleAgreement. A consistent cycle
+     * computed in floating point may bring a value back round once with a rounding difference, after which it settles
+     * @type {Number}
+     */
+    fluid.cell.maxCycleChanges = 2;
+
+    /**
+     * Check a value newly computed for a cell against the changes it has already made in the same epoch. If the
+     * cause of the update reaches back to the cell itself, its own change has come back round a cycle of relations
+     * with a different value. Once that has happened fluid.cell.maxCycleChanges times, the relations are judged to
+     * disagree, since they would otherwise go round again for as long as the stabilization lasts. The disagreement
+     * is reported, and the cell takes an unavailable value explaining it, which stops the cycle, since it comes back
+     * round unchanged. A consistent cycle never reaches the check, since its value comes back unchanged, and the
+     * cause is only followed for a cell which has already changed that many times in the epoch.
+     * @param {Cell} cell - The cell being updated
+     * @param {any} result - The value newly computed for it
+     * @return {any} The value which the cell is to take - `result`, or else an unavailable value explaining the
+     * disagreement
+     */
+    fluid.cell.checkCycleAgreement = function (cell, result) {
+        let togo = result;
+        if (cell._changeEpoch === fluid.cell.changeEpoch && cell._changeCount >= fluid.cell.maxCycleChanges && cell._dirtyFrom && !fluid.isUnavailable(result)
+            && !fluid.isUnavailable(cell._value) && !fluid.cell.isEquivalent(cell, cell._value, result)) {
+            const cause = fluid.cell.findCause(cell._dirtyFrom);
+            if (cause.includes(cell)) {
+                const route = cause.slice(0, cause.indexOf(cell) + 1).reverse().map(oneCell => oneCell.name);
+                const message = `Relations in a cycle disagree: ${cell.name} changed to ${JSON.stringify(cell._value)}, ` +
+                    `and that change came back round ${route.join(" -> ")} -> ${cell.name} as ${JSON.stringify(result)}`;
+                fluid.cell.reportCycle(message);
+                togo = fluid.unavailable({message});
+            }
+        }
+        return togo;
     };
 
     /**
@@ -1450,7 +1506,7 @@ const $fluidSignalsScope = function (fluid) {
                 }
                 if (syncUpdate) {
                     // It was a plain value, update now
-                    fluid.cell.updateComplete(result, cell);
+                    fluid.cell.updateComplete(fluid.cell.checkCycleAgreement(cell, result), cell);
                 }
             } else {
                 // A skipped update reads none of the edge's dynamic sources - keep observing them
@@ -1791,6 +1847,7 @@ const $fluidSignalsScope = function (fluid) {
                 } while (fluid.cell.stabilizeAgain || fluid.cell.EffectQueue.length > 0);
             } finally {
                 fluid.cell.isStabilizing = false;
+                fluid.cell.changeEpoch++;
             }
         }
         return processed;
