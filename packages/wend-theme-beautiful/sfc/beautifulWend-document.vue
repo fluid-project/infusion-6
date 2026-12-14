@@ -9,7 +9,7 @@
 // Each such layer re-targets the slots below (header, main, footer, ...) - see packages/wend-theme-beautiful/sfc/kinds/.
 fluid.def("beautifulWend.document", {
     $layers: ["fluid.component", "{self}.pageLayers"],
-    pageLayers: "$compute:beautifulWend.document.pageLayers({self}.page.kind, {self}.page.type, {self}.features)",
+    pageLayers: "$compute:beautifulWend.document.pageLayers({self}.page.kind, {self}.page.type, {self}.features, {site}.config.params.postTypes)",
     // The switches of the features which a page may have of its own - the site's `features`, overridden by any in the
     // page's front matter, e.g. `features: {katex: true}` - see beautifulWend.document.pageFeatures
     features: "$compute:beautifulWend.document.features({site}.features, {self}.page, {site}.mathsPermalinks)",
@@ -117,15 +117,19 @@ beautifulWend.document.features = function (siteFeatures, page, mathsPermalinks)
 
 /**
  * Compute the dynamic layers for a page from its features, kind and type - the last two the analogue of Hugo's template
- * lookup order. Of the candidates, those which are defined are applied. A type layer applies only to a single page.
+ * lookup order. Of the candidates, those which are defined are applied. A type layer applies only to a single page. A
+ * page of a type the site lists in its `postTypes` is presented as a post, beautifulWend.type.post applying beneath any
+ * layer of its own type.
  * @param {String} kind - Hugo's page kind - "home", "section", "page", "taxonomy", "term" or "404"
  * @param {String} type - The page's content type, e.g. "post", "page", "wip", "infusion-docs"
  * @param {Object<String, Boolean>} features - The page's features, as computed by beautifulWend.document.features
+ * @param {String[]} [postTypes] - The site's `params.postTypes` - further content types presented as posts, e.g. ["wip"]
  * @return {String[]} The names of the dynamic layers to apply, most specific, and hence strongest, last
  */
-beautifulWend.document.pageLayers = function (kind, type, features) {
+beautifulWend.document.pageLayers = function (kind, type, features, postTypes) {
     const featureLayers = Object.keys(features).filter(feature => features[feature]).map(feature => "beautifulWend.document." + feature);
-    return fluid.definedLayers(featureLayers, "beautifulWend.kind." + kind, kind === "page" ? "beautifulWend.type." + type : []);
+    const asPost = type !== "post" && (postTypes ?? []).includes(type) ? ["beautifulWend.type.post"] : [];
+    return fluid.definedLayers(featureLayers, "beautifulWend.kind." + kind, kind === "page" ? [...asPost, "beautifulWend.type." + type] : []);
 };
 
 </script>

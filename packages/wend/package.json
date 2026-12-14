@@ -1,6 +1,6 @@
 {
     "name": "@fluid-project/wend",
-    "version": "1.5.0",
+    "version": "1.5.1",
     "//publishConfig": "Published under the fluid-project scope - npm refuses the bare name \"wend\" as too like the names of existing packages",
     "publishConfig": {
         "access": "public"
@@ -21,7 +21,7 @@
         "directory": "packages/wend"
     },
     "peerDependencies": {
-        "infusion-6": ">=6.10.0"
+        "infusion-6": ">=6.11.0"
     },
     "dependencies": {
         "linkedom": "0.18.9",

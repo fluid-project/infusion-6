@@ -11,6 +11,9 @@ Beautiful Hugo's own parameters:
   `custom_css`
 - `mediaIcons` - the icons in the home page's header, each `{"title", "href", "icon"}`, `icon` being the classes of a
   Font Awesome icon, e.g. `{"title": "GitHub profile", "href": "https://github.com/x", "icon": "fab fa-github-alt"}`
+- `postTypes` - further content types whose pages are presented as posts, with the post's header and its date, e.g.
+  `["wip"]` for the pages of `content/wip/`, or a type set by a page's front matter. A layer
+  `beautifulWend.type.<type>` of the site's own, if any, still applies, above the post's
 - `giscus` - for the comments layer `beautifulWend.comments.giscus`, chosen by `commentsLayer`, the discussions
   giscus.app gives for the site's repository: `{"repo", "repoId", "category", "categoryId"}`
 
