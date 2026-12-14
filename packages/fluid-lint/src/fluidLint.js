@@ -59,8 +59,10 @@ export const forKeys = ["source", "valueAs", "keyAs", "positionAs", "layerAs"];
 // The members of a layer record whose Strings are templates, holding interpolations `@{...}`
 export const templateMembers = new Set(["template", "partialTemplate"]);
 
-// A layer name - a dotted path of segments, the first an identifier, e.g. "fluid.viewComponent", "my.kind.404"
-export const layerNamePattern = /^[A-Za-z_$][\w$]*(\.[\w$]+)*$/;
+// A layer name - a dotted path of segments, the first beginning as an identifier, each of identifier characters with
+// single hyphens between them, e.g. "fluid.viewComponent", "my.kind.404", "my.type.post-single". Agrees with Infusion's
+// fluid.layerNamePattern
+export const layerNamePattern = /^[A-Za-z_$][\w$]*(?:-[\w$]+)*(?:\.[\w$]+(?:-[\w$]+)*)*$/;
 
 // The nodes of JavaScript within which a String is not configuration, but code
 const codeNodes = new Set(["ArrowFunction", "FunctionExpression", "FunctionDeclaration", "ClassDeclaration",
@@ -718,7 +720,7 @@ const lintLayers = function (value, context) {
             if (name.startsWith("{")) {
                 lintStringNode(node, "Value", context);
             } else if (!layerNamePattern.test(name)) {
-                report(node, "error", "A layer name is a dotted path of identifiers, e.g. \"fluid.viewComponent\"", context);
+                report(node, "error", "A layer name is a dotted path of identifiers, with single hyphens allowed within a segment, e.g. \"fluid.viewComponent\"", context);
             }
         } else if (nonLayerLiterals.has(node.name)) {
             report(node, "error", "$layers holds a layer name, a reference, or an Array of them", context);
@@ -1234,7 +1236,7 @@ const lintJsTree = function (original, source, offset, diagnostics, lineBase) {
                 if (name && isStringNode(name)) {
                     const layerName = context.read(name.from + 1, name.to - 1);
                     if (!layerNamePattern.test(layerName)) {
-                        report(name, "error", "A layer name is a dotted path of identifiers, e.g. \"my.widget\"", context);
+                        report(name, "error", "A layer name is a dotted path of identifiers, with single hyphens allowed within a segment, e.g. \"my.widget\"", context);
                     }
                 }
                 if (record && record.name === "ObjectExpression") {

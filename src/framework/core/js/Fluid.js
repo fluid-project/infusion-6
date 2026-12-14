@@ -2307,6 +2307,46 @@ const $fluidScope = function (fluid) {
     };
 
     /**
+     * A valid layer name - one or more segments separated by `.`, each made of the characters of a JavaScript identifier
+     * `[A-Za-z0-9_$]`, within which a single `-` may separate two runs of them, e.g. `beautifulWend.type.post-single`.
+     * The first segment begins as an identifier does, with no digit. A segment may not begin or end with `-`, nor hold
+     * two in succession, so that each layer name has exactly one file name - see `fluid.layerNameToFileStem`.
+     * fluid-lint's `layerNamePattern` agrees with this one.
+     */
+    fluid.layerNamePattern = /^[A-Za-z_$][\w$]*(?:-[\w$]+)*(?:\.[\w$]+(?:-[\w$]+)*)*$/;
+
+    /**
+     * Determine whether a string is a valid layer name - see `fluid.layerNamePattern`
+     * @param {String} layerName - The candidate layer name
+     * @return {Boolean} `true` if it is a valid layer name
+     */
+    fluid.isValidLayerName = function (layerName) {
+        return typeof(layerName) === "string" && fluid.layerNamePattern.test(layerName);
+    };
+
+    /**
+     * Encode a layer name as the stem of the name of the file defining it - each `.` becomes `-`, and each `-` becomes
+     * `--`, e.g. `beautifulWend.type.post-single` becomes `beautifulWend-type-post--single`. The inverse of
+     * `fluid.fileStemToLayerName` for any valid layer name.
+     * @param {String} layerName - The layer name
+     * @return {String} The file name's stem, without its extension
+     */
+    fluid.layerNameToFileStem = function (layerName) {
+        return layerName.replace(/[.-]/g, match => match === "-" ? "--" : "-");
+    };
+
+    /**
+     * Decode the stem of the name of a file defining a layer to the layer's name - reading left to right, each `--`
+     * becomes `-`, and each remaining `-` becomes `.`, e.g. `beautifulWend-type-post--single` becomes
+     * `beautifulWend.type.post-single`. A stem holding a run of three or more `-` decodes to no valid layer name.
+     * @param {String} stem - The file name's stem, without its extension or directory
+     * @return {String} The layer name
+     */
+    fluid.fileStemToLayerName = function (stem) {
+        return stem.replace(/--?/g, match => match === "--" ? "-" : ".");
+    };
+
+    /**
      * Determine whether a layer is defined, or will be once loaded since it is listed in `fluid.importMap`. Unlike
      * naming the layer amongst a component's layers, this never makes anything unavailable. When called within a
      * reactive computation, e.g. a `$compute`, the computation is reevaluated when the layer's definition changes.
@@ -3930,6 +3970,11 @@ const $fluidScope = function (fluid) {
     };
 
     fluid.def = function (layerName, layer) {
+        if (!fluid.isValidLayerName(layerName)) {
+            fluid.fail("Invalid layer name " + JSON.stringify(layerName) + " - a layer name is one or more segments " +
+                "separated by \".\", each of identifier characters with single hyphens between them, e.g. " +
+                "\"my.app.counter\" or \"my.app.post-single\" - see fluid.layerNamePattern");
+        }
         if (layer === undefined) {
             return fluid.deSignal(fluid.readLayer(layerName).get().raw);
         } else {

@@ -24,7 +24,7 @@
     // The name of the layer an SFC defines, from the name of its file, as Infusion derives it - fluid.pathToLayerName
     swInline.pathToLayerName = path => {
         const match = path.match(/([^/]+)\.[^/.]+$/);
-        return match ? match[1].replace(/-/g, ".") : "";
+        return match ? match[1].replace(/--?/g, match => match === "--" ? "-" : ".") : "";
     };
 
     /**

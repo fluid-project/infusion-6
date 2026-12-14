@@ -1101,15 +1101,15 @@ const fluidViewScope = function (fluid) {
     /**
      * Extracts the layer name from a given file path.
      *
-     * This function matches the last segment of the file path (excluding the file extension),
-     * replaces any hyphens (`-`) with dots (`.`), and returns the resulting string.
+     * This function matches the last segment of the file path (excluding the file extension), and decodes it as
+     * `fluid.fileStemToLayerName` does - each `-` becomes `.`, and each `--` becomes `-`.
      *
      * @param {String} path - The file path to extract the layer name from.
-     * @return {String} The extracted layer name with hyphens replaced by dots, or an empty string if no match is found.
+     * @return {String} The extracted layer name, or an empty string if no match is found.
      */
     fluid.pathToLayerName = function (path) {
         const match = path.match(/\/([^/]+)\.[^/.]+$/);
-        return match ? match[1].replace(/-/g, ".") : "";
+        return match ? fluid.fileStemToLayerName(match[1]) : "";
     };
 
     /**

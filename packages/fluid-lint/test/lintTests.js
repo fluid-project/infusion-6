@@ -211,6 +211,8 @@ clean(`fluid.def("my.kind.404", {$layers: "{self}.chosenLayer"});`, "A layer nam
 flags(`fluid.def("my.a", {$layers: "fluid component"});`, "error", "\"fluid component\"", /dotted path/, "A malformed layer name in $layers");
 flags(`fluid.def("my.a", {$layers: 3});`, "error", "3", /\$layers holds a layer name/, "$layers holding a number");
 clean(`fluid.def("my.a", {$layers: layerName});`, "$layers computed in code, e.g. held in a variable, is not checked");
+clean(`fluid.def("my.type.post-single", {$layers: "my.type.post"});`, "A layer named with a hyphen within a segment");
+flags(`fluid.def("my.type.post--single", {});`, "error", "\"my.type.post--single\"", /layer name is a dotted path/, "A doubled hyphen in a layer name");
 flags(`fluid.def("my a", {});`, "error", "\"my a\"", /layer name is a dotted path/, "A malformed name of a layer");
 flags(`fluid.def("my.a", "{self}.b");`, "error", "\"{self}.b\"", /second argument is a layer record/, "A String given as a layer record");
 clean(`fluid.def("my.a", source.def);`, "A record computed elsewhere is not linted");

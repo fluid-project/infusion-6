@@ -164,7 +164,7 @@ const fluidStaticEditingScope = function (fluid) {
         const dir = edit.provenance.widgets ? edit.provenance.widgets.dir + "/" : null;
         const files = claim && claim.files ? claim.files : {};
         return dir ? Object.entries(files).filter(([path]) => path.startsWith(dir) && path.endsWith(".vue")).map(([path, file]) => ({
-            layer: path.substring(dir.length).replace(/\.vue$/, "").replace(/-/g, "."),
+            layer: fluid.fileStemToLayerName(path.substring(dir.length).replace(/\.vue$/, "")),
             change: file.content === null ? "deleted" : file.baseSha ? "modified" : "added"
         })).sort((a, b) => a.layer.localeCompare(b.layer)) : [];
     };
@@ -884,7 +884,7 @@ const fluidStaticEditingScope = function (fluid) {
         const decode = content => new TextDecoder().decode(fluid.staticEditing.decodeBase64(edit, content));
         const layers = dir && claim && claim.files ? Object.entries(claim.files).filter(([path, file]) => path.startsWith(dir) &&
             file.content !== null && /\.(vue|js)$/.test(path)).map(([path, file]) => ({
-            layer: path.substring(path.lastIndexOf("/") + 1).replace(/\.(vue|js)$/, "").replace(/-/g, "."),
+            layer: fluid.fileStemToLayerName(path.substring(path.lastIndexOf("/") + 1).replace(/\.(vue|js)$/, "")),
             kind: path.endsWith(".vue") ? "sfc" : "js",
             // The claim's layers replace the page's, which are those it was published with
             text: decode(file.content)
@@ -1355,7 +1355,7 @@ const fluidStaticEditingScope = function (fluid) {
      * @param {String} layer - The layer, e.g. "fluid.demos.counter"
      * @return {String|null} The path, e.g. "static/sfc/fluid-demos-counter.vue", or null if the site holds no widgets
      */
-    fluid.staticEditing.widgetPath = (edit, layer) => edit.provenance.widgets ? edit.provenance.widgets.dir + "/" + layer.replace(/\./g, "-") + ".vue" : null;
+    fluid.staticEditing.widgetPath = (edit, layer) => edit.provenance.widgets ? edit.provenance.widgets.dir + "/" + fluid.layerNameToFileStem(layer) + ".vue" : null;
 
     /**
      * List the layers of the widgets which a source holds, as their elements' `fluid-layers` attributes name them - the
@@ -1402,7 +1402,7 @@ const fluidStaticEditingScope = function (fluid) {
         const widgets = new Map(Object.entries(published).map(([layer, record]) => [layer, {layer, path: record.path, held: false,
             inherited: !!record.inherited, uses: record.uses || [], topLevel: record.topLevel}]));
         Object.entries(files).forEach(([path, {file, claim}]) => {
-            const layer = path.substring(dir.length).replace(/\.vue$/, "").replace(/-/g, ".");
+            const layer = fluid.fileStemToLayerName(path.substring(dir.length).replace(/\.vue$/, ""));
             if (file.content === null) {
                 widgets.delete(layer);
             } else {

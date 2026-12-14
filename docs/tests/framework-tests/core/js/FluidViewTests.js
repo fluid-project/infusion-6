@@ -13,6 +13,25 @@ QUnit.config.reorder = false;
 QUnit.test("Layer name extraction test", function (assert) {
     const layerName = fluid.pathToLayerName("%todoApp/sfc/fluid-demos-todoApp.vue");
     assert.equal("fluid.demos.todoApp", layerName, "Layer name extracted");
+    assert.equal(fluid.pathToLayerName("%site/sfc/beautifulWend-type-post--single.vue"), "beautifulWend.type.post-single",
+        "A doubled hyphen in a file name encodes a hyphen in a layer name");
+});
+
+QUnit.test("Layer name encoding as file name", function (assert) {
+    const cases = {
+        "fluid.demos.todoApp": "fluid-demos-todoApp",
+        "beautifulWend.type.post-single": "beautifulWend-type-post--single",
+        "a-b-c.d_e$f": "a--b--c-d_e$f"
+    };
+    Object.entries(cases).forEach(([layerName, stem]) => {
+        assert.ok(fluid.isValidLayerName(layerName), "Valid layer name " + layerName);
+        assert.equal(fluid.layerNameToFileStem(layerName), stem, "Layer name " + layerName + " encoded");
+        assert.equal(fluid.fileStemToLayerName(stem), layerName, "File stem " + stem + " decoded");
+    });
+    ["", ".a", "a.", "a..b", "-a", "a-", "a--b", "a.-b", "a b", "a/b", "1a.b"].forEach(invalid =>
+        assert.notOk(fluid.isValidLayerName(invalid), "Invalid layer name \"" + invalid + "\""));
+    assert.throws(() => fluid.def("my..app", {$layers: "fluid.component"}), /Invalid layer name/,
+        "fluid.def rejects an invalid layer name");
 });
 
 QUnit.test("A namespace is not rooted at an element sharing its name", function (assert) {

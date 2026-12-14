@@ -699,7 +699,7 @@ wend.trace.imageDir = "img";
  * @param {String} file - The file's path, e.g. "fluid-demos-counter.vue"
  * @return {String} The layer, e.g. "fluid.demos.counter"
  */
-wend.trace.layerOfFile = file => path.basename(file).replace(/\.(vue|js)$/, "").replace(/-/g, ".");
+wend.trace.layerOfFile = file => fluid.fileStemToLayerName(path.basename(file).replace(/\.(vue|js)$/, ""));
 
 /**
  * List the layers of the widgets which markup holds, as the values of their elements' `fluid-layers` attributes, each

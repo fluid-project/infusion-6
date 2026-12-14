@@ -122,7 +122,7 @@ const fluidZipScope = function (fluid) {
      * @param {String} base - The file's name, without its directory
      * @return {String} The layer's name
      */
-    fluid.zip.fileToLayerName = base => base.substring(0, base.lastIndexOf(".")).replace(/-/g, ".");
+    fluid.zip.fileToLayerName = base => fluid.fileStemToLayerName(base.substring(0, base.lastIndexOf(".")));
 
     /**
      * Name the file a layer is held in, as the extension writes it to the site - see fluid.blockEditor.layerFile
@@ -130,7 +130,7 @@ const fluidZipScope = function (fluid) {
      * @param {String} extension - The file's extension, e.g. "vue"
      * @return {String} The file's name, e.g. "energy-driver.vue"
      */
-    fluid.zip.layerToFileName = (layerName, extension) => layerName.replace(/\./g, "-") + "." + extension;
+    fluid.zip.layerToFileName = (layerName, extension) => fluid.layerNameToFileStem(layerName) + "." + extension;
 
     /**
      * Find the names of the layers a layer's text defines, by its calls to `fluid.def` with a literal name

@@ -173,9 +173,10 @@ window.fluidSelfDocument = window.fluidSelfDocument || (function () {
     };
 
     // The layer an imported SFC defines - named by its element, or else derived from its file's name, as Infusion derives
-    // it (fluid.pathToLayerName)
+    // it (fluid.pathToLayerName) - each "--" becoming "-" and each other "-" becoming ".". Repeated here since this file
+    // runs without Infusion
     selfDocument.importLayer = element => element.getAttribute("layer") ||
-        (/([^/]+)\.[^/.]+$/.exec(element.getAttribute("src") || "") || ["", ""])[1].replace(/-/g, ".");
+        (/([^/]+)\.[^/.]+$/.exec(element.getAttribute("src") || "") || ["", ""])[1].replace(/--?/g, match => match === "--" ? "-" : ".");
 
     /**
      * Add an SFC to the page, as a <fluid-sfc>, held in the page rebuilt - e.g. one defining a layer of a widget an AI
