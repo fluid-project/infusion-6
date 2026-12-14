@@ -9,6 +9,8 @@ fluid.def("beautifulWend.header", {
     title: "{document}.page.title",
     subtitle: "{document}.page.params.subtitle",
     bigimg: "{document}.page.params.bigimg",
+    // The type the header is presented as, naming its classes - the page's own, unless a layer presents it as another's,
+    // e.g. beautifulWend.header.post
     type: "{document}.page.type",
     // Hugo's {{ if ne .Type "post" }} - beautifulWend.header.post turns it off
     showRule: true,

@@ -36,7 +36,7 @@ beautifulWend.header.bigimg.toJSON = function (images) {
             <div class="container">
                 <div class="row">
                     <div class="col-lg-8 col-lg-offset-2 col-md-10 col-md-offset-1">
-                        <div class="@{{document}.page.type}-heading">
+                        <div class="@{{header}.type}-heading">
                             <h1>@{{header}.title}</h1>
                         </div>
                     </div>
