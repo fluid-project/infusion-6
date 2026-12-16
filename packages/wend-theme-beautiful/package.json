@@ -1,6 +1,6 @@
 {
     "name": "@fluid-project/wend-theme-beautiful",
-    "version": "1.5.1",
+    "version": "1.5.2",
     "publishConfig": {
         "access": "public"
     },
@@ -13,6 +13,6 @@
     },
     "peerDependencies": {
         "infusion-6": ">=6.9.0",
-        "@fluid-project/wend": "^1.3.0"
+        "@fluid-project/wend": "^1.3.0 || ^2.0.0"
     }
 }
