@@ -1,9 +1,11 @@
-// Tests of fluid-lint's linting of JavaScript, fragments of layer records and SFCs - run with: npm test, in this package.
+// Tests of fluid-lint's linting of JavaScript, fragments of layer records, SFCs and the line lengths of Markdown - run
+// with: npm test, in this package.
 // Each kind of malformation is checked for a diagnostic of the right severity, covering the right text, with a message
 // naming what is wrong, and each correct style of writing is checked to lint clean. Texts holding several
 // malformations are checked to report each, rather than only the first or a cascade of errors following it.
 
 import {lint, lintCss, isFragment} from "../src/fluidLint.js";
+import {lintMarkdown, frontMatterEnd} from "../src/markdownLint.js";
 
 let passed = 0;
 const failures = [];
@@ -702,6 +704,37 @@ expect(lint(sfcOf("<p>@{title}. Next</p><div @id=\"a\" @if=\"{self}.b\" @onclick
 expect(lint("const a = 'x'; var b = a == 1;", "js").length === 0, "Without the option, style is not reported");
 expect(lint(sfcOf("<div><img src=\"a.png\" alt=\"A\"></div>", ".a { color: red; }"), "vue", {style: true}).length === 0,
     "A well-written SFC reports nothing, even of style");
+
+// Markdown - the length of its lines
+const prose = n => "word ".repeat(n).trimEnd();
+const long = prose(30); // 149 characters
+expect(lintMarkdown(prose(24)).length === 0, "A line of 119 characters is let pass");
+expect(lintMarkdown("a".repeat(120)).length === 0, "A line of exactly 120 characters is let pass");
+{
+    const text = "# Title\n\n" + long + "\n";
+    const found = lintMarkdown(text);
+    expect(found.length === 1 && found[0].severity === "error" && found[0].line === 3, "A long line of prose is an error, on its line");
+    expect(found.length === 1 && found[0].from === found[0].lineStart + 120 && found[0].to === found[0].lineStart + long.length,
+        "The error covers the excess, from the 121st character to the line's end");
+    expect(found.length === 1 && /149 exceeds 120/.test(found[0].message), "The message names the line's length and the limit");
+}
+expect(lintMarkdown(long + "\n\n" + long + "\n").map(d => d.line).join() === "1,3", "Each long line is reported");
+expect(lintMarkdown(" - " + long + "\n").length === 1, "A long line of a list item is an error");
+expect(lintMarkdown("## " + long + "\n").length === 1, "A long heading is an error");
+expect(lintMarkdown(long + "\r\nshort\r\n").length === 1 && lintMarkdown(prose(24) + "\r\n").length === 0,
+    "Lines ended by CRLF are measured without their carriage return");
+expect(lintMarkdown("See " + prose(22) + " https://example.com/" + "u".repeat(60) + "\n").length === 0,
+    "A line whose excess holds no whitespace, e.g. a long URL, is let pass");
+expect(lintMarkdown("```js\n" + long + "\n```\n").length === 0, "A long line of a fenced code block is let pass");
+expect(lintMarkdown("Text\n\n    " + long + "\n").length === 0, "A long line of an indented code block is let pass");
+expect(lintMarkdown("| a | b |\n|---|---|\n| " + long + " | 1 |\n").length === 0, "A long row of a table is let pass");
+expect(lintMarkdown("```\nshort\n```\n\n" + long + "\n").map(d => d.line).join() === "5", "A long line after a code block is reported");
+expect(lintMarkdown("---\ntitle: " + long + "\n---\n\nText\n").length === 0, "A long line of front matter is let pass");
+expect(lintMarkdown("Intro\n\n---\n\n" + long + "\n").length === 1, "A thematic break later in a document opens no front matter");
+expect(frontMatterEnd("---\na: 1\n---\nText") === 13 && frontMatterEnd("Text\n---\n") === 0, "Front matter is found at a document's start alone");
+expect(lintMarkdown(long, {maxLength: 160}).length === 0 && lintMarkdown(prose(24), {maxLength: 80}).length === 1,
+    "The limit may be configured");
+expect(lintMarkdown("").length === 0, "An empty document reports nothing");
 
 console.log(`# ${passed} passed, ${failures.length} failed`);
 process.exitCode = failures.length > 0 ? 1 : 0;

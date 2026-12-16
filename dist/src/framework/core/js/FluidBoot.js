@@ -84,12 +84,14 @@ https://github.com/fluid-project/infusion/raw/main/Infusion-LICENSE.txt
     };
 
     /**
-     * Parse the text of a moduleOverrides.json5 - the subset of JSON5 such a file is written in, which is JSON together
-     * with comments and trailing commas.
+     * Parse the subset of JSON5 in which Infusion's own JSON5 files are written, e.g. a moduleOverrides.json5 or
+     * fluid-components' editorEntries.json5 - JSON together with comments and trailing commas. Held here, the first of
+     * Infusion's files, so that it is available before any other is loaded - and under node as fluid.parseJson5Subset,
+     * or by requiring this file alone
      * @param {String} text - The text of the file
-     * @return {Object[]} Its entries, each with members `moduleName` and `baseDir`
+     * @return {any} The value it holds
      */
-    fluidBoot.parseOverrides = function (text) {
+    fluidBoot.parseJson5Subset = function (text) {
         // Comments are removed only outside strings, so that a string holding "//" is kept whole
         const uncommented = text.replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (match, string) => string || "");
         return JSON.parse(uncommented.replace(/,(\s*[\]}])/g, "$1"));
@@ -107,7 +109,7 @@ https://github.com/fluid-project/infusion/raw/main/Infusion-LICENSE.txt
             const request = new XMLHttpRequest();
             request.open("GET", url, false);
             request.send();
-            togo = request.status === 200 ? fluidBoot.parseOverrides(request.responseText) : null;
+            togo = request.status === 200 ? fluidBoot.parseJson5Subset(request.responseText) : null;
         } catch (e) {
             console.warn("Ignoring unreadable " + url + ": " + e.message);
         }

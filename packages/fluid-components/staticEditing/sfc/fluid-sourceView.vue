@@ -1,9 +1,12 @@
+<!-- Infusion's one copy of CodeMirror 6, the bundle of fluid-lint, as the global fluid.codemirror6 -->
+<script src="%infusion-6/src/lib/fluid-lint/fluid-lint.js" data-fl-scope="global"></script>
+
 <script>
 "use strict";
 
 // The source view of a page being edited in place - a CodeMirror 6 editor of the source being edited, markdown, an SFC
 // or the site's configuration, in the editing panel beside the page - see fluid-staticEditor.vue. It uses Infusion's
-// one copy of CodeMirror 6, the bundle of fluid-lint, src/lib/fluid-lint/fluid-lint.js, which must be loaded first.
+// one copy of CodeMirror 6, the bundle of fluid-lint, src/lib/fluid-lint/fluid-lint.js, which this SFC loads.
 //
 // Beside the page's own blocks edited in place (fluid-blockEditor.vue), the view follows the block in hand: the lines of
 // a block focused in the page are highlighted and scrolled into view, and the block holding the view's cursor is
@@ -228,7 +231,7 @@ fluid.sourceView.layerCompletions = function (getSite) {
  * context, `@{{context}.member}`, completed from the contexts in scope of the component rendering the template as
  * `@{{` is typed, and once its brace is closed and a `.` typed, from the members of that context; or a member of the
  * component itself, `@{member}`, e.g. `@{au` completing to `@{author.name}`
- * @param {Function} getScope - Returns what the template may refer to, as by fluid.staticEditing.templateScope -
+ * @param {Function} getScope - Returns what the template may refer to, as by fluid.staticEditor.templateScope -
  * `{contexts(), members(context)}` - or null where nothing is known of it
  * @return {Function} The completion source, for CodeMirror's autocompletion
  */

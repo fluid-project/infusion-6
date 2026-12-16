@@ -3277,7 +3277,7 @@ const $fluidILScope = function (fluid) {
             // This gets read from the componentList computed scope above
             listShadow = listComputer.shadow;
             // Recorded so that the site of what a member's iteration variable holds may be found within the source, even
-            // where the source is computed, and so lends its elements no site of their own - see fluid.staticEditing
+            // where the source is computed, and so lends its elements no site of their own - see fluid.staticEditor
             listShadow.forRecord = forRecord;
             listShadow.forSource = sourceSignal;
             const effectKey = "listComponent-" + segs.join(".");

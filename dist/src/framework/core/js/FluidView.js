@@ -4287,7 +4287,7 @@ const fluidViewScope = function (fluid) {
             element.nodeValue = vnode.text;
         }
         // A text node whose text interpolates values, e.g. "@{author.name}", is marked, so that an editor of what renders
-        // it can tell it from text written literally in the template - see fluid.staticEditing's in-place framing
+        // it can tell it from text written literally in the template - see fluid.staticEditor's in-place framing
         // Its text as the template writes it, references and all, is recorded with it, and the range of the template's
         // text it was parsed from, so that the editor may find where in the template it is rendered from. The range
         // indexes the text the template was parsed from - for an SFC's <template>, the whole SFC - as it then stood

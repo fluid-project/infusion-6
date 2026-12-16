@@ -30,6 +30,8 @@ QUnit.test("Layer name encoding as file name", function (assert) {
     });
     ["", ".a", "a.", "a..b", "-a", "a-", "a--b", "a.-b", "a b", "a/b", "1a.b"].forEach(invalid =>
         assert.notOk(fluid.isValidLayerName(invalid), "Invalid layer name \"" + invalid + "\""));
+    // The invalid name is the point of the test
+    // eslint-disable-next-line fluid-lint/errors
     assert.throws(() => fluid.def("my..app", {$layers: "fluid.component"}), /Invalid layer name/,
         "fluid.def rejects an invalid layer name");
 });

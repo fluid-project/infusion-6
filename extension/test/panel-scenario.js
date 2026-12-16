@@ -195,7 +195,7 @@ harness.scenario("The editing panel's tabs, and Ask me anything", async function
         while (node && !node.nodeValue.includes("Theme")) {
             node = walker.nextNode();
         }
-        const range = fluid.staticEditing.carriedRange(node, source);
+        const range = fluid.staticEditor.carriedRange(node, source);
         return !!range && source.substring(range.from, range.to).includes("Theme");
     }), "It is placed by the range the renderer recorded on the text, found still valid");
     const authorAt = footerSource.indexOf("@{author.name}", templateAt);

@@ -1244,7 +1244,7 @@ sw.profilePage.removePanel = elements => {
 
 /**
  * Dock the panel beside the page's body whilst it is open and the page edited, or withdraw it - as "Edit in Infusion"
- * docks its own (fluid.staticEditing.dock), by the `fl-docking-area-mode` of the root element. The body then scrolls
+ * docks its own (fluid.staticEditor.dock), by the `fl-docking-area-mode` of the root element. The body then scrolls
  * within its share, so the page's scroll is carried across
  * @param {Boolean} open - Whether the panel is open
  * @param {Boolean} editing - Whether the page is edited

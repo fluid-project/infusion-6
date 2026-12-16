@@ -10,8 +10,8 @@ root: it zips the *contents* of this directory (`manifest.json` at the root of t
 version has no tag `edit-in-infusion@<version>` on origin, and makes a GitHub release of that tag, marked latest, with
 the zip as `edit-in-infusion.zip` - so that
 `https://github.com/fluid-project/infusion-6/releases/latest/download/edit-in-infusion.zip`, linked from ponder's
-`content/docs/wend.md`, is always the latest. The release manifest must not bear `fluid_testing` - only the scenario tests' copy does (see
-`extension/test/harness.js`).
+`content/docs/wend.md`, is always the latest. The release manifest must not bear `fluid_testing` - only the scenario
+tests' copy does (see `extension/test/harness.js`).
 
 ## Listing
 
@@ -72,6 +72,6 @@ committing the user's edits, nor used for anything unrelated to the extension's 
 ## Before going public
 
 The OAuth App "Edit in Infusion" is registered, with *Enable Device Flow* ticked, and its client id is set as
-`fluidGitHub.clientId` in `js/github.js`. See `packages/wend/notes/github-sign-in.md` of this repository for the choice of an OAuth App over a GitHub App. The
-scope asked for is `public_repo`, which lets the extension write to every public repository the user can write to.
-State this plainly in the listing's description.
+`fluidGitHub.clientId` in `js/github.js`. See `packages/wend/notes/github-sign-in.md` of this repository for the choice
+of an OAuth App over a GitHub App. The scope asked for is `public_repo`, which lets the extension write to every public
+repository the user can write to. State this plainly in the listing's description.

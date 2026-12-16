@@ -12,7 +12,7 @@
     <fluid-module id="fluid-components" src="http://localhost/gits/infusion-6/packages/fluid-components/"></fluid-module>
     <script src="https://cdn.jsdelivr.net/npm/markdown-it@14.3.3/dist/markdown-it.min.js" data-sw-markdown-it=""></script>
     <script src="http://localhost/gits/infusion-6/src/framework/core/js/FluidBoot.js" data-fluid-dev-mode="" data-fluid-dev-host="" data-fluid-self-document=""
-            data-fluid-scripts="%social-wiki/js/swPage.js %social-wiki/js/sw-graffiti.js %social-wiki/js/sw-markdown.js src/lib/fluid-lint/fluid-lint.js %fluid-components/staticEditing/js/fluid-markdownSerializer.js %fluid-components/staticEditing/js/fluid-withEditing.js"></script>
+            data-fluid-scripts="%social-wiki/js/swPage.js %social-wiki/js/sw-graffiti.js %social-wiki/js/sw-markdown.js"></script>
     <style id="sw-split">
         .sw-columns > .sw-left { flex-basis: 16rem; }
     </style>
@@ -36,6 +36,7 @@ building a web held in common
 <div fluid-layers="sw.widget.guestbook" fluid-id="guestbook-1"></div>
     </script>
     <fluid-import src="%fluid-components/staticEditing/sfc/fluid-blockEditor.vue"></fluid-import>
+    <fluid-import src="%fluid-components/staticEditing/sfc/fluid-withEditing.vue"></fluid-import>
     <fluid-import src="%fluid-components/staticEditing/sfc/fluid-sourceView.vue"></fluid-import>
     <fluid-import src="%fluid-components/sfc/fluid-resizeBar.vue"></fluid-import>
     <fluid-import src="%social-wiki/sfc/sw-profilePage-editPanel.vue"></fluid-import>

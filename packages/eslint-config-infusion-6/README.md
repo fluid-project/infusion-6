@@ -47,9 +47,9 @@ Infusion's own [`eslint.config.js`](../../eslint.config.js) is a complete exampl
 ## Installation
 
 The package is released from this repository with Infusion's other packages, as a tarball attached to its GitHub
-release, e.g. `@fluid-project/eslint-config-infusion-6@1.0.0` - see [the releases](https://github.com/fluid-project/infusion-6/releases). A project installs
-it, and the two packages it requires, which it names as peer dependencies, by the URLs of their tarballs, together
-with ESLint 10:
+release, e.g. `@fluid-project/eslint-config-infusion-6@1.0.0` - see [the
+releases](https://github.com/fluid-project/infusion-6/releases). A project installs it, and the two packages it
+requires, which it names as peer dependencies, by the URLs of their tarballs, together with ESLint 10:
 
 ```json
 "devDependencies": {

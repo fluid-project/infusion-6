@@ -38,8 +38,9 @@ boot.readOverrides = function (siteDir) {
     const file = path.join(siteDir, boot.overridesFile);
     let togo = [];
     if (fs.existsSync(file)) {
-        const JSON5 = require("json5");
-        togo = JSON5.parse(fs.readFileSync(file, "utf8")).map(entry => ({
+        // The reader of the Infusion beside this file, which requires nothing else - see FluidBoot.js
+        const {parseJson5Subset} = require("../src/framework/core/js/FluidBoot.js");
+        togo = parseJson5Subset(fs.readFileSync(file, "utf8")).map(entry => ({
             moduleName: entry.moduleName,
             baseDir: path.resolve(siteDir, entry.baseDir)
         }));

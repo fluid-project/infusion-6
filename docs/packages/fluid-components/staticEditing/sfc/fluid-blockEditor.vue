@@ -1,3 +1,9 @@
+<!-- What the block editor relies on, published beside it: the serialiser of a block's DOM back to markdown, the reader
+     of widgets dropped as ZIP files, and fluid.withEditing, which it is broadcast beside -->
+<script src="../js/fluid-markdownSerializer.js"></script>
+<script src="../js/fluid-zip.js"></script>
+<fluid-import src="fluid-withEditing.vue"></fluid-import>
+
 <script>
 "use strict";
 
@@ -14,7 +20,7 @@
 // written - see fluid.blockEditor.commitLive. The source is then announced, as the event
 // "fluid-block-edit-source", dispatched from the container and bubbling to the document, to the extension, which holds it as the claim and renders it as for any
 // edit of the source - so that what is shown is always the site's own rendering of the markdown.
-// The serialiser is loaded beforehand by the bridge, as the global fluid.markdownSerializer.
+// The serialiser, the global fluid.markdownSerializer, is loaded by this SFC's own <script src> above.
 //
 // Widgets - components written into content as an island element bearing `fluid-layers`, `fluid-id` and
 // `fluid-potentia` (fluid.potentiaAttribute, and the codec fluid.ptf.islandMarkup in Infusion) - may be inserted from
@@ -24,7 +30,7 @@
 // {files: [{path, text, layer, pageDiffers}]}, so that the extension commits them with the source, as SFCs of the
 // site's static/sfc - see `widgets` in the page's provenance record - asking first before replacing any it holds otherwise.
 // A file dropped onto the blocks - a widget as a ZIP file, or an image - is announced as the event "fluid-block-edit-drop"
-// {slot, files: [{name, type, content}]}, `content` its base64: the extension reads it (fluid-zip.js, beside this), holds its
+// {slot, files: [{name, type, content}]}, `content` its base64: the extension reads it (fluid-zip.js, which this SFC loads), holds its
 // files, and fills the slot, where it was dropped, with what it makes of it - see fluid.blockEditor.fillSlotById.
 
 fluid.def("fluid.blockEditor", {

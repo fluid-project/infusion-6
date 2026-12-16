@@ -1,7 +1,9 @@
+<script>
 "use strict";
 
-// Loaded into a page being edited, from the site's copy of Infusion, once Infusion has been booted there - e.g. by the
-// "Edit in Infusion" extension's bridge.js. It defines:
+// Imported by the editing machinery into a page being edited, from the site's copy of Infusion's components, once
+// Infusion has been booted there - e.g. by the "Edit in Infusion" extension's bridge.js, which demands its layer, and
+// by fluid-blockEditor.vue, which imports it. It defines:
 //  - `fluid.withEditing`, the mixin layer which makes a component rendering a block of content editable: what it renders
 //    in place of its `html`, e.g. that of `wend.content`, is the rendering of `editSource` - the text of a claim - by
 //    the site's own markdown pipeline, or, with no claim, its own `html`;
@@ -55,3 +57,4 @@ fluid.withEditing.html = function (ownHtml, editSource, rendererName) {
 fluid.def("fluid.editRoot", {
     $layers: "fluid.component"
 });
+</script>

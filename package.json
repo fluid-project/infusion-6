@@ -1,7 +1,7 @@
 {
     "name": "infusion-6",
     "description": "Infusion is an application framework for developing flexible stuff with JavaScript",
-    "version": "6.11.0",
+    "version": "6.12.0",
     "author": "Fluid Project",
     "bugs": "https://issues.fluidproject.org/browse/FLUID",
     "homepage": "https://www.fluidproject.org/",
@@ -56,7 +56,8 @@
         "//build-fluid-cell": "The signals alone as an ES module, dist/FluidCell.mjs, which samples import - see es6-transform.js",
         "build-fluid-cell": "run-s es6-transform clean:tsc tsc es6-bundle",
         "build": "node build.js",
-        "lint": "eslint --format ./packages/fluid-lint/eslint-summary-formatter.cjs src/framework tests demo packages extension scripts bin *.js .puppeteerrc.cjs",
+        "lint": "eslint --format ./packages/fluid-lint/eslint-summary-formatter.cjs src/framework tests demo packages extension scripts bin *.js .puppeteerrc.cjs && node scripts/lintMarkdown.js",
+        "lint:md": "node scripts/lintMarkdown.js",
         "test": "node tests/test-core/qunit/js/fqunit-cli.js",
         "release": "node scripts/publishOutdated.js",
         "update-peers": "node scripts/updatePeers.js",
@@ -109,7 +110,8 @@
         "puppeteer": "25.18.1",
         "qunit": "2.21.0",
         "rimraf": "6.1.4",
-        "terser": "5.39.0"
+        "terser": "5.39.0",
+        "typescript": "6.0.3"
     },
     "infusion": {
         "imports": {

@@ -3,7 +3,7 @@
 // The content script of "Edit in Infusion". On a page bearing a Fluid provenance record, written by the site's build
 // (wend's js/trace.js), it makes the page editable in place by Infusion's own editing, loaded from the site's copy of
 // Infusion: it loads the bridge into the page's own world (bridge.js), which boots the page's component tree over it
-// and makes the editing panel, Infusion's fluid.staticEditor, whose logic is fluid-staticEditing.js. This it does on
+// and makes the editing panel, Infusion's fluid.staticEditor, holding its logic, fluid.staticEditor. This it does on
 // activation from the extension's action, or at once if a claim is held on a source the page renders, or if the panel
 // was open as the user navigated to the page.
 //
@@ -28,7 +28,7 @@
         pollInterval: 15000,
         // The key, in the extension's storage, of the user's preferences for the panel
         prefsKey: "fluidEditPrefs",
-        // The key, in the page's sessionStorage, by which the panel remembers that it is open - see fluid.staticEditing.rememberSession
+        // The key, in the page's sessionStorage, by which the panel remembers that it is open - see fluid.staticEditor.rememberSession
         sessionKey: "fluid-edit-open",
         // The kinds of request the panel may relay to the service worker
         relayed: ["claim-get", "claim-put", "claim-remove", "claim-list", "claim-commit", "source-read", "source-history", "base-read", "base-heads", "bases-rebuild", "repo-access", "variant-make", "variant-published", "fluid-provenance-found", "prefs-set"]
@@ -181,23 +181,27 @@
         if (!edit.bootPromise) {
             const absolute = url => new URL(url, location.href).href;
             const migration = edit.provenance.migration;
+            // A file of one of the page's modules, `%<module id>/<path>`, as an absolute URL
+            const moduleUrl = ref => {
+                const match = /^%([^/]+)\/(.*)$/.exec(ref);
+                return match && migration.modules[match[1]] ? absolute(migration.modules[match[1]]).replace(/\/?$/, "/") + match[2] : absolute(ref);
+            };
             edit.bootPromise = (async function () {
-                if (!migration) {
-                    throw new Error("the page was published by a build which offers no means of making it live");
+                if (!migration || !migration.editorLayers) {
+                    throw new Error("the page was published by a build which offers no means of making it live and editable");
                 }
+                // The entry points of editing, by layer - each declares whatever else it relies on
+                const editorLayers = Object.fromEntries(Object.entries(migration.editorLayers).map(([layer, ref]) => [layer, moduleUrl(ref)]));
                 // Everything the steps below will fetch is asked for at once, rather than as each step reaches it - the
                 // page's model, its renderer, the editing machinery and the YAML parser. Nothing waits on it, nor fails
                 // for it: each step fetches what it needs regardless
                 const renderers = edit.provenance.renderers || {};
                 edit.ask({
                     op: "prefetch",
-                    frameworkRoot: absolute(migration.framework.root),
-                    // As bridge.componentsRootOf finds it - a site built before Infusion's components were released
-                    // apart holds them within its copy of Infusion
-                    componentsRoot: migration.modules && migration.modules["fluid-components"] ?
-                        absolute(migration.modules["fluid-components"]) : absolute(migration.framework.root) + "src/components/",
                     model: edit.provenance.model && absolute(edit.provenance.model),
-                    blockEditor: (edit.provenance.blocks || []).length > 0,
+                    // The block editor only for a page with blocks of its own
+                    editorLayers: Object.entries(editorLayers).filter(([layer]) => layer !== "fluid.blockEditor" || (edit.provenance.blocks || []).length > 0)
+                        .map(([, url]) => url),
                     yaml: renderers.pages && renderers.pages.yaml && absolute(renderers.pages.yaml),
                     scripts: [...renderers.markdown ? renderers.markdown.scripts.map(absolute) : [],
                         ...migration.framework.files.map(file => absolute(migration.framework.root + file)), absolute(migration.pageBoot)]
@@ -214,7 +218,8 @@
                         modules: Object.fromEntries(Object.entries(migration.modules).map(([id, src]) => [id, absolute(src)])),
                         siteImports: migration.siteImports,
                         pageBoot: absolute(migration.pageBoot),
-                        root: migration.root
+                        root: migration.root,
+                        editorLayers
                     },
                     model: absolute(edit.provenance.model),
                     blocks: (edit.provenance.blocks || []).map(block => ({selector: block.selector, layers: block.layers})),
@@ -223,11 +228,15 @@
                     renderer: renderer.global,
                     widgets: edit.provenance.widgets || null
                 });
-                const stored = await chrome.storage.local.get(["pollInterval", edit.prefsKey]);
+                const stored = await chrome.storage.local.get(["pollInterval", "localCopyCheck", edit.prefsKey]);
+                const testing = chrome.runtime.getManifest().fluid_testing;
                 await edit.ask({op: "bootEditor", provenance: edit.provenance, config: {
                     prefs: stored[edit.prefsKey] || {},
                     // Only a build for testing, against a mock GitHub, may poll faster - see extension/test/harness.js
-                    pollInterval: chrome.runtime.getManifest().fluid_testing && stored.pollInterval || edit.pollInterval
+                    pollInterval: testing && stored.pollInterval || edit.pollInterval,
+                    // A build for testing serves its site from this machine, so edits it in place, as if published, unless
+                    // a scenario stores `localCopyCheck: true` to try the notice of a local copy
+                    localCopyCheck: !testing || stored.localCopyCheck === true
                 }});
             })().catch(error => {
                 console.error("Edit in Infusion can't make this page editable, since " + (error.message || error));
@@ -286,7 +295,7 @@
                 sendResponse(true);
             } else if (message.type === "fluid-edit-claim-removed" && edit.isOwnRepo({type: "claim-remove", id: message.id})) {
                 // A claim removed from another page - passed on to this page only if of its own repository, and only
-                // once its editing is booted, since until then it shows no claim - see fluid.staticEditing.claimRemoved
+                // once its editing is booted, since until then it shows no claim - see fluid.staticEditor.claimRemoved
                 if (edit.bootPromise) {
                     edit.bootPromise.then(() => document.dispatchEvent(new CustomEvent("fluid-edit-claim-removed",
                         {detail: JSON.stringify({id: message.id, reason: message.reason})})), () => null);

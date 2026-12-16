@@ -41,8 +41,8 @@ const overridesFile = "moduleOverrides.json5";
 
 /**
  * Read the overrides of the modules of the site, if it has any - parsing the subset of JSON5 in which such a file is
- * written, JSON together with comments and trailing commas, as Infusion's FluidBoot.js does, since Infusion's own
- * JSON5 reader is not reachable before Infusion is located
+ * written, JSON together with comments and trailing commas, as Infusion's fluidBoot.parseJson5Subset does. This copy
+ * stays, since the file is what locates Infusion, so that Infusion's reader is not reachable until it has been read
  * @param {String} dir - The directory holding the site's package.json
  * @return {Object[]} The entries of its moduleOverrides.json5, each with members `moduleName` and `baseDir` - the
  * latter resolved to an absolute path - or an empty array if it has none

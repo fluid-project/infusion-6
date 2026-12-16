@@ -1,8 +1,9 @@
 # wend-theme-beautiful
 
-A theme for [wend](https://ponder.org.uk/docs/wend/) sites: the page furniture of [Beautiful Hugo](https://github.com/halogenica/beautifulhugo), as
-Infusion 6 layers. Published to npm as `@fluid-project/wend-theme-beautiful`, from Infusion 6's repository,
-independently of Infusion itself. It needs Infusion 6.6.0 or later.
+A theme for [wend](https://ponder.org.uk/docs/wend/) sites: the page furniture of [Beautiful
+Hugo](https://github.com/halogenica/beautifulhugo), as Infusion 6 layers. Published to npm as
+`@fluid-project/wend-theme-beautiful`, from Infusion 6's repository, independently of Infusion itself. It needs Infusion
+6.6.0 or later.
 
 A site configures it in the `params` of its `wend.json`, as Beautiful Hugo's sites do in their `config.toml`. Beyond
 Beautiful Hugo's own parameters:
@@ -32,8 +33,8 @@ Beautiful Hugo, or a switch in the `features` of `wend.json`, where Beautiful Hu
 | `selfHosted` | `features.selfHosted` | The theme's own copies of KaTeX and Font Awesome, in place of their CDNs' |
 
 A feature switched "for the site or a page" may be switched for one page by `features` in its front matter, which
-overrides the site's. KaTeX needs no switch, since a page holding maths has its stylesheet - but it may be switched, e.g.
-on for a page beginning
+overrides the site's. KaTeX needs no switch, since a page holding maths has its stylesheet - but it may be switched,
+e.g. on for a page beginning
 
 ```yaml
 ---
@@ -51,7 +52,8 @@ features:
 
 A site changes one of these files without editing the theme: its fork of it, at
 `<overrides>/beautifulWend/<path within the theme>` (see `wend.site.json`), stands in its place. The "Edit in Infusion"
-extension makes that fork on the first edit of the footer, say - see `framing` in the site's editing configuration (`editing` in `wend.site.json`).
+extension makes that fork on the first edit of the footer, say - see `framing` in the site's editing configuration
+(`editing` in `wend.site.json`).
 
 ## Component tree
 

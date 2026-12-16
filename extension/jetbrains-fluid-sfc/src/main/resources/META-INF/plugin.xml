@@ -1,0 +1,23 @@
+<idea-plugin>
+    <id>org.fluidproject.sfc</id>
+    <name>Infusion Single File Components</name>
+    <vendor url="https://fluidproject.org">Fluid Project</vendor>
+    <description><![CDATA[
+        In a project which opts in by a <code>fluid-ide.json</code>, reads its <code>.vue</code> files as Infusion's
+        Single File Components - HTML holding JavaScript and CSS - rather than as Vue's, and lints them with fluid-lint.
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.modules.xml</depends>
+    <depends>JavaScript</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <!-- Registered with no extensions of its own: it is assigned only by the overrider, so that a .vue file of a
+             project which has not opted in remains Vue's -->
+        <fileType name="Fluid SFC" language="FluidSFC" implementationClass="org.fluidproject.sfc.FluidSfcFileType"
+                  fieldName="INSTANCE"/>
+        <fileTypeOverrider implementation="org.fluidproject.sfc.FluidSfcFileTypeOverrider"/>
+        <lang.parserDefinition language="FluidSFC" implementationClass="org.fluidproject.sfc.FluidSfcParserDefinition"/>
+        <externalAnnotator language="FluidSFC" implementationClass="org.fluidproject.sfc.FluidLintAnnotator"/>
+    </extensions>
+</idea-plugin>

@@ -1,0 +1,19 @@
+// The entry points of editing a page in place - for each layer an editing client, e.g. the "Edit in Infusion"
+// extension, demands, the file defining it, by its path within these components.
+//
+// Each entry declares whatever else it relies on - its scripts and styles by <script src> and <style src>, and the SFCs
+// it imports by <fluid-import> - so that nothing else need be named here. wend follows those declarations from these
+// entries to find every file a site must publish for editing (wend.trace.dependencyClosure), and records these entries
+// in each page's provenance as `migration.editorLayers`, from which the client loads them.
+//
+// Not to be confused with a site's editing configuration, e.g. wend/editing.json, which names the repository edits are
+// committed to and the framing a site may edit.
+//
+// Read by wend as JSON with comments and trailing commas - the subset of JSON5 parsed by Infusion's
+// fluid.parseJson5Subset, in FluidBoot.js.
+{
+    "fluid.withEditing": "staticEditing/sfc/fluid-withEditing.vue",
+    "fluid.blockEditor": "staticEditing/sfc/fluid-blockEditor.vue",
+    "fluid.staticEditor": "staticEditing/sfc/fluid-staticEditor.vue",
+    "fluid.resizeBar": "sfc/fluid-resizeBar.vue"
+}

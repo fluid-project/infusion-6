@@ -5,7 +5,7 @@
 "use strict";
 
 // The "Ask me anything" panel as the editing panel of a wend site hosts it, disclosed at the panel's foot - see
-// fluid.staticEditing.toggleAI. What it converses about is the page edited: its widgets, the live components of the
+// fluid.staticEditor.toggleAI. What it converses about is the page edited: its widgets, the live components of the
 // elements its source holds, form the arena (see fluid-ai-arena.js), and the source itself, its markdown, is sent with
 // them, marked with the user's cursor as <fluid-infusion-cursor/>. Where the tldraw demo places a fresh widget on its
 // canvas, here it is pasted into the source at the cursor, as a block of its own - never within the element of another
@@ -18,7 +18,7 @@ fluid.registerNamespace("fluid.staticEditing.ai");
 
 fluid.def("fluid.staticEditing.askAnything", {
     $layers: "fluid.askAnything",
-    // Made as the panel is disclosed - see fluid.staticEditing.toggleAI
+    // Made as the panel is disclosed - see fluid.staticEditor.toggleAI
     assistant: "fluid.staticEditing.ai.assistant"
 });
 
@@ -418,7 +418,7 @@ fluid.staticEditing.ai.makeBridge = function (edit, sentRecord = fluid.staticEdi
     };
     const applyPlan = async function (plan) {
         const summary = [], problems = [];
-        const target = fluid.staticEditing.target(edit);
+        const target = fluid.staticEditor.target(edit);
         const widgetChanges = plan.layers.length + plan.deletions.length + plan.updates.length + plan.creations.length > 0;
         // The selected text is replaced in whichever source the panel edits, the framing's too
         // The source is changed first, whichever the panel edits, the framing's too, as it was sent
@@ -442,7 +442,7 @@ fluid.staticEditing.ai.makeBridge = function (edit, sentRecord = fluid.staticEdi
             const constructedIds = new Set();
             fluid.ai.arena.registerLayers(plan, summary, problems);
             // The layers defined are held to be committed with the source, as those of a widget pasted are
-            await fluid.staticEditing.addFiles(edit, fluid.blockEditor.layerFiles(plan.layers));
+            await fluid.staticEditor.addFiles(edit, fluid.blockEditor.layerFiles(plan.layers));
             plan.deletions.forEach(id => {
                 if (fluid.staticEditing.ai.replaceIsland(edit, id, "")) {
                     summary.push(`Deleted widget ${id}`);
@@ -455,7 +455,7 @@ fluid.staticEditing.ai.makeBridge = function (edit, sentRecord = fluid.staticEdi
                 if (change.rebuild) {
                     // Its element is written afresh from the parts, under its own id
                     const {markup, files} = fluid.blockEditor.widgetFromParts(change.parts, edit.source.getText(), change.key);
-                    await fluid.staticEditing.addFiles(edit, files);
+                    await fluid.staticEditor.addFiles(edit, files);
                     fluid.staticEditing.ai.replaceIsland(edit, change.key, markup);
                     constructedIds.add(change.key);
                     summary.push(`Replaced widget ${change.key} with one constructed from layer ${change.layerName}`);
@@ -473,7 +473,7 @@ fluid.staticEditing.ai.makeBridge = function (edit, sentRecord = fluid.staticEdi
             for (const change of plan.creations) {
                 try {
                     const {markup, files, id} = fluid.blockEditor.widgetFromParts(change.parts, edit.source.getText());
-                    await fluid.staticEditing.addFiles(edit, files);
+                    await fluid.staticEditor.addFiles(edit, files);
                     edit.source.insertBetween(markup, pos, edit.source.view.state.doc.lineAt(pos));
                     pos = fluid.staticEditing.ai.pastePosition(edit.source, edit.source.view.state.selection.main.head);
                     constructedIds.add(id);
@@ -502,6 +502,6 @@ fluid.staticEditing.ai.makeAssistant = function (edit) {
         {promptLayer: "fluid.staticEditing.ai.systemPrompt", host: fluid.staticEditing.ai.makeHost(edit)});
 };
 
-// The assistant offered to the panel, made as it is disclosed - see fluid.staticEditing.toggleAI
+// The assistant offered to the panel, made as it is disclosed - see fluid.staticEditor.toggleAI
 fluid.staticEditing.ai.assistant = null;
 </script>

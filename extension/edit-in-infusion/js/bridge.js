@@ -9,7 +9,7 @@
 // Policy, which admits only the extension's files; one inserted by this bridge, which runs in the page's world, is held
 // to the page's policy, as the page's own scripts are. So the two talk by events on the document, whose details are
 // JSON strings:
-//   fluid-edit-bridge-request  {id, op: "prefetch", frameworkRoot, model, blockEditor, yaml, scripts} - start
+//   fluid-edit-bridge-request  {id, op: "prefetch", model, editorLayers, yaml, scripts} - start
 //                                                               fetching what making the page editable will need
 //                                                               - see bridge.prefetch
 //                              {id, op: "load", scripts}      - load these scripts, in order, into the page
@@ -64,35 +64,22 @@
         window.fluidEditBridge = bridge;
 
         /**
-         * Load a script into the page, once
-         * @param {String} src - Its absolute URL
-         * @return {Promise} Resolves once it has run
+         * Declare the entry points of editing a page in place, which the site's build names - for each layer the bridge
+         * demands, e.g. fluid.staticEditor, the URL of the file defining it, in the site's copy of Infusion's components.
+         * Each declares whatever else it relies on, which Infusion loads with it, so that the bridge names no file - see
+         * wend's trace.dependencyClosure
+         * @param {Object<String, String>} editorLayers - The entry points, the URL of each absolute, by layer
          */
-        // The directory within Infusion's components of what the extension loads into a page from the site's copy of
-        // them, which the site's build publishes for it - see wend's trace.editingFiles
-        bridge.editingDir = "staticEditing/";
-
-        // Where Infusion's components lay within Infusion itself, in a site built before they were released apart, as
-        // @fluid-project/fluid-components - to be dropped once no such site is to be edited
-        bridge.legacyComponentsDir = "src/components/";
-
-        /**
-         * Find the root of the site's copy of Infusion's components - the module `fluid-components` its pages declare,
-         * or else, for a site built before they were released apart from Infusion, their directory within Infusion
-         * @param {Object} migration - The page's migration record - `framework.root` and `modules`, its URLs absolute
-         * @return {String} The URL of the components' root, ending in "/"
-         */
-        bridge.componentsRootOf = function (migration) {
-            const declared = migration.modules && migration.modules["fluid-components"];
-            return declared ? declared.replace(/\/?$/, "/") : migration.framework.root + bridge.legacyComponentsDir;
+        bridge.declareEditorLayers = function (editorLayers) {
+            fluid.loadImportMap(Object.fromEntries(Object.entries(editorLayers).map(([layer, path]) => [layer, {path}])), document);
         };
 
         /**
-         * Make the URL of a file of Infusion's static editing, in the site's copy of Infusion's components
-         * @param {String} file - Its path within bridge.editingDir, e.g. "js/fluid-zip.js"
-         * @return {String} Its URL
+         * Demand one of the layers of editing, loading its file, and all it relies on, once - see declareEditorLayers
+         * @param {String} layer - The layer, e.g. "fluid.blockEditor"
+         * @return {Promise} Resolves once its file, and those it relies on, have been injected into the page
          */
-        bridge.editingFile = file => bridge.componentsRoot + bridge.editingDir + file;
+        bridge.demand = layer => fluid.cell.waitFor(fluid.subscribeDocToInjections(layer, document));
 
         /**
          * Decode base64 into bytes
@@ -115,7 +102,7 @@
         };
 
         /**
-         * Load the block editor, with the serialiser it uses, from the site's copy of Infusion, once - as the page is
+         * Load the block editor, with all it relies on, from the site's copy of Infusion, once - as the page is
          * migrated, for a page with blocks of its own, or else as a widget is first made, e.g. of a file dropped into
          * the source view of a post being written at its shadow URL, whose list page has no blocks
          * @param {Object[]|null} [widgets] - The widgets which may be inserted, from the page's provenance, read by the
@@ -125,11 +112,8 @@
         bridge.loadBlockEditor = function (widgets) {
             if (!bridge.blockEditorLoaded) {
                 bridge.blockEditorLoaded = (async () => {
-                    const [, text] = await Promise.all([bridge.loadScript(bridge.editingFile("js/fluid-markdownSerializer.js")),
-                        fetch(bridge.editingFile("sfc/fluid-blockEditor.vue")).then(response => response.text())]);
                     bridge.widgets = widgets || null;
-                    fluid.loadSFCText("fluid.blockEditor", text);
-                    await fluid.cell.waitFor(fluid.subscribeDocToInjections("fluid.blockEditor", document));
+                    await bridge.demand("fluid.blockEditor");
                 })();
             }
             return bridge.blockEditorLoaded;
@@ -147,17 +131,14 @@
         };
 
         /**
-         * Make a widget of a ZIP file dropped onto a block, read by Infusion's fluid-zip.js, loaded once from the site's
-         * copy of Infusion
+         * Make a widget of a ZIP file dropped onto a block, read by Infusion's fluid-zip.js, which the block editor loads
          * @param {String} content - The ZIP file's bytes, as base64
          * @param {String} source - The source the widget is to be inserted into
          * @return {Promise<Object>} As for fluid.blockEditor.widgetFromParts, with `images`, `{name, content}` for each
          * image the ZIP file holds, `content` its base64
          */
         bridge.widgetFromZip = async function (content, source) {
-            if (!fluid.zip) {
-                await bridge.loadScript(bridge.editingFile("js/fluid-zip.js"));
-            }
+            await bridge.loadBlockEditor();
             const widget = fluid.zip.toWidget(await fluid.zip.read(bridge.decodeBase64(content)));
             let parts;
             if (widget.ptf === undefined) {
@@ -174,8 +155,8 @@
 
         /**
          * Make the editing panel, Infusion's fluid.staticEditor, from the site's copy of Infusion, in a container of its
-         * own beside the page's <body> - with its source view, which uses Infusion's bundle of CodeMirror 6, and its
-         * controller, fluid-staticEditing.js. The page must be migrated first. Made once
+         * own beside the page's <body> - with all it relies on, e.g. its source view, which it imports. The page must be
+         * migrated first. Made once
          * @param {Object} request - The request
          * @param {Object} request.provenance - The page's provenance record
          * @param {Object} request.config - The extension's configuration of the panel - `prefs` and `pollInterval`
@@ -184,14 +165,7 @@
         bridge.bootEditor = function ({provenance, config}) {
             if (!bridge.editorBooted) {
                 bridge.editorBooted = (async function () {
-                    await Promise.all([bridge.frameworkRoot + "src/lib/fluid-lint/fluid-lint.js", bridge.editingFile("js/fluid-staticEditing.js")]
-                        .map(bridge.loadScript));
-                    fluid.loadImportMap({
-                        "fluid.sourceView": {path: bridge.editingFile("sfc/fluid-sourceView.vue")},
-                        "fluid.staticEditor": {path: bridge.editingFile("sfc/fluid-staticEditor.vue")}
-                    }, document);
-                    await fluid.cell.waitFor(fluid.subscribeDocToInjections("fluid.sourceView", document));
-                    await fluid.cell.waitFor(fluid.subscribeDocToInjections("fluid.staticEditor", document));
+                    await bridge.demand("fluid.staticEditor");
                     const container = document.createElement("div");
                     container.setAttribute("data-fluid-edit-ui", "");
                     document.documentElement.appendChild(container);
@@ -226,25 +200,20 @@
 
         /**
          * Start fetching what making the page editable will need, so that it arrives together rather than as each step
-         * of boot asks for it - the page's model, the files of the editing machinery which the page will load, and the
+         * of boot asks for it - the page's model, the entry points of the editing machinery which the page will load, and the
          * YAML parser, a graph of modules otherwise fetched a level at a time once the editor first renders a held post.
          * Nothing is run: each is preloaded, and the YAML parser imported, ahead of the step which uses it
          * @param {Object} request - The request
-         * @param {String} request.frameworkRoot - The URL of the root of the site's copy of Infusion
-         * @param {String} request.componentsRoot - The URL of the root of the site's copy of Infusion's components - see
-         * bridge.componentsRootOf
          * @param {String} [request.model] - The URL of the page's slice of the site's model
-         * @param {Boolean} [request.blockEditor] - Whether the block editor will be loaded
+         * @param {String[]} [request.editorLayers] - The URLs of the entry points of editing which the page will load - see
+         * declareEditorLayers. What each relies on is fetched only once it is read
          * @param {String} [request.yaml] - The URL of the YAML parser's entry point
          * @param {String[]} [request.scripts] - Further scripts to be loaded, e.g. those of the site's markdown renderer and
          * its copy of Infusion - any the page holds already are passed over
          */
-        bridge.prefetch = function ({frameworkRoot, componentsRoot, model, blockEditor, yaml, scripts: further = []}) {
-            const editing = file => componentsRoot + bridge.editingDir + file;
-            const scripts = [...further, editing("js/fluid-withEditing.js"), frameworkRoot + "src/lib/fluid-lint/fluid-lint.js", editing("js/fluid-staticEditing.js"),
-                ...blockEditor ? [editing("js/fluid-markdownSerializer.js")] : []];
-            const fetched = [...model ? [model] : [], editing("sfc/fluid-sourceView.vue"), editing("sfc/fluid-staticEditor.vue"),
-                ...blockEditor ? [editing("sfc/fluid-blockEditor.vue")] : []];
+        bridge.prefetch = function ({model, editorLayers = [], yaml, scripts: further = []}) {
+            const scripts = further;
+            const fetched = [...model ? [model] : [], ...editorLayers];
             const preload = (href, as) => {
                 if (!document.querySelector(`link[rel="preload"][href="${CSS.escape(href)}"]`)) {
                     const link = document.createElement("link");
@@ -269,6 +238,11 @@
             }
         };
 
+        /**
+         * Load a script into the page, once
+         * @param {String} src - Its absolute URL
+         * @return {Promise} Resolves once it has run
+         */
         bridge.loadScript = function (src) {
             if (!bridge.loaded[src]) {
                 bridge.loaded[src] = new Promise((resolve, reject) => {
@@ -537,8 +511,7 @@
          */
         bridge.bindResizeBar = async function ({bar, panel}) {
             if (!bridge.resizeBar) {
-                fluid.loadImportMap({"fluid.resizeBar": {path: bridge.componentsRoot + "sfc/fluid-resizeBar.vue"}}, document);
-                await fluid.cell.waitFor(fluid.subscribeDocToInjections("fluid.resizeBar", document));
+                await bridge.demand("fluid.resizeBar");
                 bridge.resizeBar = fluid.resizeBar({
                     before: document.body,
                     after: document.querySelector(panel),
@@ -690,7 +663,8 @@
          * replaced: the editing root broadcasts fluid.withEditing onto their layers, so that their islands, e.g. a
          * shortcode's widget, which are their children, are left as they are
          * @param {Object} request - The request
-         * @param {Object} request.migration - The provenance record's `migration` record, its URLs made absolute
+         * @param {Object} request.migration - The provenance record's `migration` record, its URLs made absolute - its
+         * `editorLayers` the entry points of editing, by layer - see declareEditorLayers
          * @param {String} request.model - The absolute URL of the page's slice of the model
          * @param {Object[]} request.blocks - For each block, its `selector` and `layers`
          * @param {Boolean} request.blockEditor - Whether to load the block editor, for a page with blocks of its own
@@ -700,8 +674,6 @@
          */
         bridge.migrate = async function ({migration, model, blocks, blockEditor, renderer, widgets}) {
             if (!bridge.migrated) {
-                bridge.frameworkRoot = migration.framework.root;
-                bridge.componentsRoot = bridge.componentsRootOf(migration);
                 bridge.migrated = (async function () {
                     if (!window.wendPageBoot || !window.wendPageBoot.booted) {
                         // A page holding an Infusion other than the one the site publishes can't host a second -
@@ -744,8 +716,9 @@
                         ui.filter(({node}) => !node.isConnected).forEach(({node, parent, next}) =>
                             parent.insertBefore(node, next && next.parentNode === parent ? next : null));
                     }
-                    await bridge.loadScript(bridge.editingFile("js/fluid-withEditing.js"));
-                    // The block editor, with the serialiser it uses, from the site's copy of Infusion
+                    bridge.declareEditorLayers(migration.editorLayers);
+                    await bridge.demand("fluid.withEditing");
+                    // The block editor, with all it relies on, from the site's copy of Infusion
                     if (blockEditor) {
                         await bridge.loadBlockEditor(widgets);
                     }

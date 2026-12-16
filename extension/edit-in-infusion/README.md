@@ -8,13 +8,14 @@ user's GitHub sign-in and their edits not yet committed (claims, in IndexedDB) -
 confirmed it in a window of its own. The published trace, `fluid-trace.json`, tells when the site has published it.
 
 To try it: open `chrome://extensions`, enable *Developer mode*, *Load unpacked* this directory, pin it from the
-puzzle-piece menu, and click its button on a page of the site. A click opens a panel (`popup.html`). Until the user has connected their GitHub account, it shows a code and opens
-GitHub's page for devices, where the user enters it and authorizes the extension. The service worker signs in by
-itself, and returns the user to their page. Signed in, the panel shows their account, offers to edit the page, and
-to sign out. Right-clicking the button also offers to sign out. The extension's options offer the same sign-in. This is
-GitHub's device flow, of an OAuth App asking for `public_repo`, which needs no secret and so no server - see
-`fluidGitHub.startSignIn` in `js/github.js`, and `packages/wend/notes/github-sign-in.md` of this repository. The options also take a
-fine-grained GitHub token with *Contents: read and write* on the site's repository, instead of signing in.
+puzzle-piece menu, and click its button on a page of the site. A click opens a panel (`popup.html`). Until the user has
+connected their GitHub account, it shows a code and opens GitHub's page for devices, where the user enters it and
+authorizes the extension. The service worker signs in by itself, and returns the user to their page. Signed in, the
+panel shows their account, offers to edit the page, and to sign out. Right-clicking the button also offers to sign out.
+The extension's options offer the same sign-in. This is GitHub's device flow, of an OAuth App asking for `public_repo`,
+which needs no secret and so no server - see `fluidGitHub.startSignIn` in `js/github.js`, and
+`packages/wend/notes/github-sign-in.md` of this repository. The options also take a fine-grained GitHub token with
+*Contents: read and write* on the site's repository, instead of signing in.
 
 The extension does nothing until its action is clicked: on a page built by ponder's `npm run build`,
 clicking it asks for access to the site, and opens the editor. Granted access *enlists* the site - the content
@@ -38,20 +39,22 @@ host up front. See [STORE.md](STORE.md) for publishing to the Chrome Web Store.
 | `js/github.js` | Signing in by GitHub's device flow; reading and compare-and-swap writing of files through GitHub's API; making a variant of a site |
 | `icons/` | The extension's icons, from Infusion's logo |
 
-What runs in the page's world beside the bridge is Infusion's, from `staticEditing/` of Infusion's components,
+What runs in the page's world beside the bridge is Infusion's, from Infusion's components,
 `@fluid-project/fluid-components`, which the site's build publishes beside its copy of Infusion and declares to its
-pages as the module `fluid-components` (see `editingFiles` in wend's `js/trace.js`), so that a page is edited by the
-Infusion it was built with. A site built before the components were released apart holds them in its copy of Infusion,
-at `src/components/`, where the bridge looks for them should the page declare no such module (`bridge.componentsRootOf`):
-- `sfc/fluid-staticEditor.vue` - the panel, `fluid.staticEditor`, with the styles of the claims it marks on the page.
-  Its logic is `js/fluid-staticEditing.js`, `fluid.staticEditing`, and its source view `sfc/fluid-sourceView.vue`, a
-  CodeMirror 6 editor using Infusion's one copy of CodeMirror 6, `fluid.codemirror6`, the bundle of fluid-lint in
-  `src/lib/fluid-lint/`;
-- `js/fluid-withEditing.js` - the mixin layer `fluid.withEditing` and `fluid.editRoot`, whose `$linkage` broadcasts it
-  onto the layers of the page's blocks;
-- `sfc/fluid-blockEditor.vue` - the block editor, editing blocks in place, with `js/fluid-markdownSerializer.js`,
-  serialising an edited block back to markdown;
-- `js/fluid-zip.js` - reading a widget dropped as a ZIP file.
+pages as the module `fluid-components`, so that a page is edited by the Infusion it was built with. The bridge names no
+file of them. The page's provenance names the entry points of editing, `migration.editorLayers` - for each layer the bridge
+demands, the file defining it, as the components list them in their `editorEntries.json5` - and each entry declares whatever
+else it relies on, by its `<script src>` and `<fluid-import>`, which Infusion loads with it (`bridge.declareEditorLayers`,
+`bridge.demand`). wend publishes the entries and all they declare they rely on - see `dependencyClosure` in wend's
+`js/trace.js`. The entries are:
+- `fluid.staticEditor` - the panel, with the styles of the claims it marks on the page, and its logic in its own
+  `<script>`. It imports its source view, `fluid.sourceView`, a CodeMirror 6 editor using Infusion's one copy of
+  CodeMirror 6, `fluid.codemirror6`, the bundle of fluid-lint in `src/lib/fluid-lint/`, and "Ask me anything";
+- `fluid.withEditing` - the mixin layer `fluid.withEditing` and `fluid.editRoot`, whose `$linkage` broadcasts it onto
+  the layers of the page's blocks;
+- `fluid.blockEditor` - the block editor, editing blocks in place, which loads `fluid.markdownSerializer`, serialising
+  an edited block back to markdown, and `fluid.zip`, reading a widget dropped as a ZIP file;
+- `fluid.resizeBar` - the bar setting off the extension's panel.
 
 The panel runs with the page's privileges, as the page's own scripts do, so that any script of the page could ask what
 the panel asks. It therefore asks the content script, by the DOM events `fluid-edit-relay-request` and

@@ -77,6 +77,9 @@ fluid.isServerEvaluableScript = function (node) {
 // The record of Infusion's files which FluidBoot.js loads in the browser
 fluid.bootRecord = require("../core/js/FluidBoot.js");
 
+// The reader of the subset of JSON5 Infusion's own JSON5 files are written in - see FluidBoot.js
+fluid.parseJson5Subset = fluid.bootRecord.parseJson5Subset;
+
 /**
  * Determine whether a script element is the bootstrap of Infusion, FluidBoot.js - see that file
  * @param {Element} node - The script element
