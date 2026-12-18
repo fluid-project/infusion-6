@@ -4311,6 +4311,36 @@ const $fluidILScope = function (fluid) {
         });
     };
 
+    /**
+     * Report a mutating array method, e.g. `push`, applied through a proxy onto mat-forming material by an effect whilst
+     * its reads are tracked. Reaching the array through the proxy made it a dependency of the effect, and the mutation,
+     * an immutable update of the member holding it, changes it - so the effect makes itself stale, runs again, mutates
+     * again, and so on until it is stopped by fluid.cell.maxEffectRuns. Reported once for each effect, by
+     * fluid.reportMutationInEffect. A method invoked from an effect runs untracked, and is not reported.
+     * @param {Shadow} shadow - The shadow of the component holding the array
+     * @param {String[]} segs - The path of the array within the component
+     * @param {String} method - The name of the mutating method
+     */
+    fluid.checkMutationInEffect = function (shadow, segs, method) {
+        const effect = fluid.trackingVars.CurrentReaction?.target;
+        if (effect?._isEffect && !effect._mutationReported) {
+            effect._mutationReported = true;
+            const site = `${segs.join(".")} of component at path ${shadow.path}`;
+            fluid.reportMutationInEffect(`Effect ${effect.name} called ${method} on ${site}, which it read through the ` +
+                "component. The mutation writes the member, so the effect will run again, and mutate it again. Keep what " +
+                "the effect writes outside the component, or make the read with fluid.cell.untracked");
+        }
+    };
+
+    /**
+     * Report a mutation by an effect of material which it reads - see fluid.checkMutationInEffect. Reported whether or
+     * not logging is enabled, and may be replaced, e.g. by a test
+     * @param {String} message - A description of the mutation
+     */
+    fluid.reportMutationInEffect = function (message) {
+        console.warn(message);
+    };
+
     // Read by a proxy onto an array for each method called on it, and so holding no prototype, whose members such as
     // "toString" would otherwise be taken for mutating methods - String(array) would then write the array back to its
     // site, re-merging its component, which may re-render the array in turn, without end
@@ -4462,6 +4492,7 @@ const $fluidILScope = function (fluid) {
                             // which applies it immutably to any reactive root enclosing the array - the mutation is
                             // recorded in the history whether or not the array is within a reactive root
                             return function () {
+                                fluid.checkMutationInEffect(shadow, segs, prop);
                                 const oldValue = fluid.cell.untracked(() => fluid.deSignal(fluid.getForComponent(shadow, segs)));
                                 const forked = [...oldValue];
                                 const togo = Array.prototype[prop].apply(forked, arguments);

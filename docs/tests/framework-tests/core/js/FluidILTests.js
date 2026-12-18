@@ -4133,6 +4133,77 @@ QUnit.test("Values read by a method invoked from an effect are not its dependenc
     }
 });
 
+fluid.def("fluid.tests.selfInvalidatingEffect", {
+    $layers: "fluid.component",
+    pane: "intro",
+    renders: [],
+    // Wrongly records each render in a member which it reads by pushing to it - the push is an immutable update of
+    // the mat-forming member, which makes the effect stale whilst it runs
+    record: {
+        $effect: {
+            func: (self, pane) => self.renders.push(pane),
+            args: ["{self}", "{self}.pane"]
+        }
+    }
+});
+
+QUnit.test("An effect writing a member which it reads is reported naming the member", function (assert) {
+    const reported = [];
+    const mutations = [];
+    const oldReport = fluid.cell.reportCycle;
+    const oldMutationReport = fluid.reportMutationInEffect;
+    fluid.cell.reportCycle = message => reported.push(message);
+    fluid.reportMutationInEffect = message => mutations.push(message);
+    try {
+        const that = fluid.tests.selfInvalidatingEffect();
+        fluid.cell.stabilize();
+        assert.equal(mutations.length, 1, "The push is reported once, as it is made");
+        assert.ok(/called push on renders of component at path selfInvalidatingEffect-\d+/.test(mutations[0]),
+            "The report names the method and the member: " + mutations[0]);
+        assert.equal(reported.length, 1, "The cycle is reported once");
+        assert.ok(/wrote [^.]* at path renders for component path selfInvalidatingEffect-\d+ whilst running/.test(reported[0]), "The report names the member written: " + reported[0]);
+        that.destroy();
+    } finally {
+        fluid.cell.reportCycle = oldReport;
+        fluid.reportMutationInEffect = oldMutationReport;
+    }
+});
+
+fluid.def("fluid.tests.untrackedMutationEffect", {
+    $layers: "fluid.component",
+    pane: "intro",
+    renders: [],
+    // Records each render in a member, reading it untracked, so that the effect does not depend on what it writes
+    record: {
+        $effect: {
+            func: (self, pane) => fluid.cell.untracked(() => self.renders.push(pane)),
+            args: ["{self}", "{self}.pane"]
+        }
+    }
+});
+
+QUnit.test("An effect mutating a member untracked is not reported", function (assert) {
+    const reported = [];
+    const mutations = [];
+    const oldReport = fluid.cell.reportCycle;
+    const oldMutationReport = fluid.reportMutationInEffect;
+    fluid.cell.reportCycle = message => reported.push(message);
+    fluid.reportMutationInEffect = message => mutations.push(message);
+    try {
+        const that = fluid.tests.untrackedMutationEffect();
+        fluid.cell.stabilize();
+        that.pane = "detail";
+        fluid.cell.stabilize();
+        assert.deepEqual(fluid.deproxyMat(that.renders), ["intro", "detail"], "Each pane recorded once");
+        assert.deepEqual(mutations, [], "No mutation reported");
+        assert.deepEqual(reported, [], "No cycle reported");
+        that.destroy();
+    } finally {
+        fluid.cell.reportCycle = oldReport;
+        fluid.reportMutationInEffect = oldMutationReport;
+    }
+});
+
 fluid.def("fluid.tests.writeThroughSource", {
     $layers: "fluid.component",
     state: {$reactiveRoot: {pane: "intro"}},

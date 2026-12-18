@@ -945,6 +945,39 @@ const $fluidSignalsScope = function (fluid) {
     };
 
     /**
+     * Describe how an effect made itself stale by a write made whilst it was running - e.g. by `that.list.push(item)`,
+     * which reads the member `list` and then writes it as an immutable update - for the report made should the effect
+     * trigger itself fluid.cell.maxEffectRuns times. The route is found from the effect's `_dirtyFrom`, which holds the
+     * source of its latest marking, followed back to the first cell which was set during the effect's own update - see
+     * `_setDuring`. Writing one of its own sources is not reported in itself, since an effect may legitimately do so
+     * once and then settle - e.g. an effect's first write to a member of its component creates the component's live
+     * layer, which invalidates every member it read.
+     * @param {Cell} effect - The effect
+     * @return {String} A description naming the cell it wrote and the route by which the write reached it, or the empty
+     * string if its latest marking was not caused by its own write
+     */
+    fluid.cell.describeSelfInvalidation = function (effect) {
+        const route = [effect];
+        let target = effect._dirtyFrom;
+        let written = null;
+        while (target && !written && !route.includes(target)) {
+            route.unshift(target);
+            if (target._setDuring === effect) {
+                written = target;
+            } else {
+                target = target._dirtyFrom;
+            }
+        }
+        let togo = "";
+        if (written) {
+            togo = `Effect ${effect.name} wrote ${written.name} whilst running, which made it stale by way of ` +
+                `${route.map(oneCell => oneCell.name).join(" -> ")}. Read the value with fluid.cell.untracked, or keep ` +
+                "what it writes outside of what it reads";
+        }
+        return togo;
+    };
+
+    /**
      * Marks a cell and its observers as stale, updating their cache state, as well as queueing any effects found
      * downstream
      *
@@ -1783,9 +1816,11 @@ const $fluidSignalsScope = function (fluid) {
             runCounts.set(effect, runs);
             if (runs > fluid.cell.maxEffectRuns) {
                 if (runs === fluid.cell.maxEffectRuns + 1) {
+                    const selfInvalidation = fluid.cell.describeSelfInvalidation(effect);
                     fluid.cell.reportCycle(`Effect ${effect.name} has been triggered ${fluid.cell.maxEffectRuns} times ` +
-                        "within one stabilization - it is likely to be writing a value which it also reads. It will not be run " +
-                        "again until a later stabilization. Read such a value with fluid.cell.untracked");
+                        "within one stabilization - " + (selfInvalidation ? selfInvalidation + ". " :
+                        "it is likely to be writing a value which it also reads. Read such a value with fluid.cell.untracked. ") +
+                        "It will not be run again until a later stabilization");
                 }
             } else if (!effect._isDisposed) {
                 effect.get(false, true);

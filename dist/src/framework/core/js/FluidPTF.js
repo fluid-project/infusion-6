@@ -276,7 +276,9 @@ const fluidPTFScope = function (fluid) {
     };
 
     /**
-     * Determine the names of the layers from which a layer derives, whether directly or through its parents
+     * Determine the names of the layers from which a layer derives, whether directly or through its parents. A
+     * reference to a dynamic layer amongst its `$layers`, e.g. "{self}.typeLayers", names no layer, and takes no part
+     * in its static hierarchy - see HierarchyResolver's dynamicLayerNames in Fluid.js - so is left out
      * @param {String} layerName - The name of the layer
      * @param {Set<String>} [togo] - Accumulates the names found
      * @return {Set<String>} The names of all of the layer's ancestors
@@ -285,7 +287,7 @@ const fluidPTFScope = function (fluid) {
         const layerRec = fluid.readLayer(layerName).get();
         const def = fluid.isUnavailable(layerRec) ? null : fluid.deSignal(layerRec.raw);
         const parents = fluid.isPlainObject(def, true) ? fluid.makeArray(def.$layers) : [];
-        parents.filter(parent => typeof(parent) === "string" && !togo.has(parent)).forEach(parent => {
+        parents.filter(parent => typeof(parent) === "string" && !fluid.isILReference(parent) && !togo.has(parent)).forEach(parent => {
             togo.add(parent);
             fluid.ptf.layerAncestors(parent, togo);
         });

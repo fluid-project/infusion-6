@@ -20,7 +20,8 @@ fluid.def("fluid.staticEditor", {
     $layers: "fluid.component",
     // {Object} The page's provenance record - must be supplied by the creator
     provenance: fluid.unavailable({cause: "Provenance of the page edited not configured", variety: "config"}),
-    // {Object} The editing client's configuration - `prefs`, the user's preferences, and `pollInterval`, in ms
+    // {Object} The editing client's configuration - `prefs`, the user's preferences, `pollInterval`, in ms, and
+    // `localCopyCheck`, whether a page served locally is told of as a local copy - see fluid.staticEditor.bind
     config: {},
     // What the panel shows, written by its controller - see fluid.staticEditor.bind
     state: {
@@ -4056,7 +4057,7 @@ fluid.staticEditor.showLocalCopy = function (edit) {
  * @return {Promise} Resolves once started
  */
 fluid.staticEditor.start = async function (edit) {
-    if (fluid.staticEditor.isLocalCopy(location)) {
+    if (edit.localCopyCheck && fluid.staticEditor.isLocalCopy(location)) {
         edit.localCopy = true;
         edit.listeners = {
             [fluid.staticEditor.activateEvent]: () => fluid.staticEditor.dock(edit, true)
@@ -4163,8 +4164,10 @@ fluid.staticEditor.startEditing = async function (edit) {
  * @param {Object} source - The panel's source view - see fluid.sourceView
  * @param {Element} panel - The panel's rendered container
  * @param {Object} provenance - The page's provenance record
- * @param {Object} config - The editing client's configuration - `prefs`, the user's preferences, and
- * `pollInterval`, how often the published trace is polled, in ms
+ * @param {Object} config - The editing client's configuration - `prefs`, the user's preferences,
+ * `pollInterval`, how often the published trace is polled, in ms, and `localCopyCheck`, whether a page served from
+ * this machine is told of as a local copy rather than edited - `true` unless `false` is given, e.g. by a client under
+ * test, whose site is served locally
  * @return {Object} The controller
  */
 fluid.staticEditor.bind = function (state, source, panel, provenance, config) {
@@ -4191,7 +4194,8 @@ fluid.staticEditor.bind = function (state, source, panel, provenance, config) {
         prefs: {sourceOpen: false, ...config.prefs},
         pollTimer: null,
         requestCount: 0,
-        pollInterval: config.pollInterval || 15000
+        pollInterval: config.pollInterval || 15000,
+        localCopyCheck: config.localCopyCheck !== false
     };
     state.framingRowHidden = !(provenance.framing || []).length;
     edit.onSourceToggle = event => fluid.staticEditor.sourceToggled(edit, event);
